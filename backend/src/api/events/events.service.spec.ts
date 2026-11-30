@@ -137,6 +137,7 @@ describe('EventsService', () => {
 
   const mockCstarApiClient = {
     getTenantGroups: vi.fn(),
+    getTenantGroupsAsServiceAccount: vi.fn(),
   }
 
   /** Unset by default, so senderEmailDomain falls back to gov.bc.ca. */
@@ -1423,6 +1424,33 @@ describe('EventsService', () => {
         ),
       ).rejects.toThrow(BadRequestException)
       expect(mockManager.transaction).not.toHaveBeenCalled()
+    })
+
+    it('checks the groups as the service account when there is no user token (API-key caller)', async () => {
+      mockCstarApiClient.getTenantGroupsAsServiceAccount.mockResolvedValue([
+        { id: GROUP_ONE, name: 'CSTAR Group 1' },
+      ])
+
+      await service.updateEmailChannelSetting(
+        tenantId,
+        eventId,
+        {
+          active: false,
+          senderEmail: 'a@gov.bc.ca',
+          templateId: null,
+          cstarGroupIdsTo: [GROUP_ONE],
+        },
+        'system',
+        { tenantId: cstar.tenantId },
+      )
+
+      expect(mockCstarApiClient.getTenantGroupsAsServiceAccount).toHaveBeenCalledWith(
+        cstar.tenantId,
+      )
+      expect(mockCstarApiClient.getTenantGroups).not.toHaveBeenCalled()
+      expect(savedCstarGroups()).toEqual([
+        expect.objectContaining({ kind: EventRecipientKind.TO, cstarGroupId: GROUP_ONE }),
+      ])
     })
   })
 

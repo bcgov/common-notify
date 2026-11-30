@@ -68,7 +68,10 @@ interface DesiredCstarGroup {
 export interface CstarRequestContext {
   /** The CSTAR tenant ID, i.e. notify's tenant.externalId. */
   tenantId: string
-  /** The caller's Authorization header, passed through to CSTAR. */
+  /**
+   * The caller's Authorization header, passed through to CSTAR. Absent for API-key callers, who
+   * have no user token; Notify's CSTAR service account is used instead.
+   */
   authHeader?: string
 }
 
@@ -954,7 +957,9 @@ export class EventsService {
       )
     }
 
-    const tenantGroups = await this.cstarApiClient.getTenantGroups(cstar.tenantId, cstar.authHeader)
+    const tenantGroups = cstar.authHeader
+      ? await this.cstarApiClient.getTenantGroups(cstar.tenantId, cstar.authHeader)
+      : await this.cstarApiClient.getTenantGroupsAsServiceAccount(cstar.tenantId)
     const permitted = new Set(tenantGroups.map((group) => group.id))
     const unknown = [
       ...new Set(
