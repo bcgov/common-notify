@@ -38,6 +38,7 @@ describe('TenantsService', () => {
   }
 
   const mockRepository = {
+    createQueryBuilder: vi.fn(),
     findOne: vi.fn(),
     find: vi.fn(),
     create: vi.fn(),
@@ -161,6 +162,28 @@ describe('TenantsService', () => {
 
       expect(result.tenant).toEqual(mockTenant)
     })
+  })
+
+  it('searches tenant names literally, excluding deleted tenants and limiting alphabetical results', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      addOrderBy: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([{ id: 'uuid-1', name: '100%_Tenant' }]),
+    }
+    mockRepository.createQueryBuilder.mockReturnValue(query)
+    expect(await service.searchOptions('  100%_Tenant  ')).toEqual([
+      { id: 'uuid-1', name: '100%_Tenant' },
+    ])
+    expect(query.andWhere).toHaveBeenCalledWith('tenant.name ILIKE :search', {
+      search: '%100\\%\\_Tenant%',
+    })
+    expect(query.where).toHaveBeenCalledWith('tenant.isDeleted = :deleted', { deleted: false })
+    expect(query.orderBy).toHaveBeenCalledWith('LOWER(tenant.name)', 'ASC')
+    expect(query.take).toHaveBeenCalledWith(20)
   })
 
   describe('findAll', () => {

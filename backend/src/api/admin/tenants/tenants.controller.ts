@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpException,
   UseGuards,
+  Query,
 } from '@nestjs/common'
 import {
   ApiTags,
@@ -88,6 +89,12 @@ export class TenantsController {
   /**
    * Get a specific tenant
    */
+  @Get('options')
+  @Roles(SsoRoleEnum.NOTIFY_ADMIN)
+  searchOptions(@Query('search') search = '') {
+    return this.tenantsService.searchOptions(search)
+  }
+
   @Get(':id')
   @Roles(SsoRoleEnum.NOTIFY_ADMIN)
   @ApiOperation({

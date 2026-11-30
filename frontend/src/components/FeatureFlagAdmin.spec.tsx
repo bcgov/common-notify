@@ -6,6 +6,9 @@ import { createFeatureFlag, updateFeatureFlag } from '@/redux/slices/featureFlag
 import type * as FeatureFlagsModule from '@/redux/slices/featureFlags.slice'
 import { getFeatureFlagHistory } from '@/api/featureFlags.api'
 import type { FeatureFlagHistoryEntry } from '@/interfaces/feature-flag.interface'
+import adminApi from '@/api/admin.api'
+
+vi.mock('@/api/admin.api', () => ({ default: { searchTenants: vi.fn() } }))
 
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
@@ -32,7 +35,8 @@ const flag = {
   id: 'flag',
   code: 'sms',
   enabled: true,
-  tenantId: null,
+  tenantId: null as string | null,
+  tenant: undefined as { id: string; name: string } | undefined,
   createdAt: '2026-01-01',
   flagCode: { code: 'sms', displayName: 'SMS notifications' },
 }
@@ -50,6 +54,7 @@ async function openCreate() {
 describe('FeatureFlagAdmin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(adminApi.searchTenants).mockResolvedValue([{ id: 'tenant', name: 'Test tenant' }])
     mocks.save.mockResolvedValue(undefined)
     mocks.dispatch.mockReturnValue({ unwrap: () => mocks.save() })
   })
@@ -78,7 +83,14 @@ describe('FeatureFlagAdmin', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
   it('enables a tenant override once confirmed, naming the tenant', async () => {
-    setup([{ ...flag, enabled: false, tenantId: 'tenant' }])
+    setup([
+      {
+        ...flag,
+        enabled: false,
+        tenantId: 'tenant',
+        tenant: { id: 'tenant', name: 'Test tenant' },
+      },
+    ])
     await userEvent.click(screen.getByRole('checkbox', { name: 'Enable feature flag' }))
     expect(screen.getByRole('dialog', { name: 'Enable SMS notifications?' })).toHaveTextContent(
       'This turns SMS notifications on for Test tenant, effective immediately.',
@@ -221,10 +233,42 @@ describe('FeatureFlagAdmin', () => {
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
     })
   })
+  it('loads tenants only when opened and debounces a typed search', async () => {
+    setup()
+    expect(adminApi.searchTenants).not.toHaveBeenCalled()
+    await openCreate()
+    await userEvent.type(screen.getByRole('combobox', { name: /Tenants/ }), 'Test')
+    await screen.findByRole('option', { name: 'Test tenant' })
+    expect(adminApi.searchTenants).toHaveBeenCalledWith('Test')
+    expect(adminApi.searchTenants).not.toHaveBeenCalledWith('T')
+  })
+
+  it('requires a matching tenant or an explicit return to global scope', async () => {
+    vi.mocked(adminApi.searchTenants).mockResolvedValue([])
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'missing')
+    await screen.findAllByText('No tenants found.')
+    await userEvent.tab()
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(createFeatureFlag).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Global (All Tenants)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() =>
+      expect(createFeatureFlag).toHaveBeenCalledWith({
+        code: 'sms',
+        enabled: true,
+        tenantId: undefined,
+      }),
+    )
+  })
+
   it('creates a tenant override', async () => {
     setup()
     await openCreate()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Tenants/ }), 'tenant')
+    await userEvent.type(screen.getByRole('combobox', { name: /Tenants/ }), 'Test')
+    await userEvent.click(await screen.findByRole('option', { name: 'Test tenant' }))
     await userEvent.click(screen.getByLabelText('Enable this flag'))
     await userEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() =>

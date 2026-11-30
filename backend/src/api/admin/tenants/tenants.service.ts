@@ -121,6 +121,20 @@ export class TenantsService {
     return this.tenantRepository.find()
   }
 
+  /** Bounded, alphabetical tenant suggestions for admin selectors. */
+  async searchOptions(search: string): Promise<Array<Pick<Tenant, 'id' | 'name'>>> {
+    const term = search.trim().replace(/[\\%_]/g, '\\$&')
+    return this.tenantRepository
+      .createQueryBuilder('tenant')
+      .select(['tenant.id', 'tenant.name'])
+      .where('tenant.isDeleted = :deleted', { deleted: false })
+      .andWhere('tenant.name ILIKE :search', { search: `%${term}%` })
+      .orderBy('LOWER(tenant.name)', 'ASC')
+      .addOrderBy('tenant.id', 'ASC')
+      .take(20)
+      .getMany()
+  }
+
   /**
    * Get a single tenant by ID
    * @param id Tenant ID (UUID)
