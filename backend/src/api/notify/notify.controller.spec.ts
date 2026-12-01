@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common'
 import { vi } from 'vitest'
 import request from 'supertest'
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import {
   NotifySimpleController,
   NotifySimpleFrontendController,
@@ -894,6 +895,28 @@ describe('Notify Controllers', () => {
           expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
           expect(mockNotificationDedupService.claim).not.toHaveBeenCalled()
           expect(response.body.duplicate).toBeUndefined()
+        })
+
+        it('sends an event through the API-key route, POST /api/v1/notifyevent', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ eventId, params: { firstName: 'Alice' } })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend).toHaveBeenCalled()
+          expect(mockNotificationService.create).toHaveBeenCalled()
+          expect(response.body.notifyId).toBeDefined()
+        })
+
+        it('rejects an API-key event send without an eventId', async () => {
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ params: { firstName: 'Alice' } })
+            .expect(400)
+
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
         })
 
         it('still deduplicates a full event send', async () => {
@@ -2127,23 +2150,10 @@ describe('Notify Controllers', () => {
       expect(controller).toBeDefined()
     })
 
-    describe('POST /api/v1/notifyevent', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-      })
-
-      it('should return not implemented response', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-          .expect((res) => {
-            expect(res.body.error).toBe('Not implemented')
-          })
-      })
+    it('is kept out of the published spec while events are experimental', () => {
+      const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build())
+      expect(doc.paths['/api/v1/notifysimple']).toBeDefined()
+      expect(doc.paths['/api/v1/notifyevent']).toBeUndefined()
     })
 
     describe('POST /api/v1/notifyevent/preview', () => {

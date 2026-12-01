@@ -735,19 +735,55 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Not implemented - every operation below returns 501 - so it is kept out of the published
-// spec until it does something. Remove this when the endpoints land.
+// Kept out of the published spec while events are experimental: the send is live behind the
+// EVENTS flag, and preview and types are not implemented yet (they return 501). Remove this
+// when events are published.
 @ApiExcludeController()
+@ApiTags('Send')
+@ApiSecurity('api-key')
 @Controller('notifyevent')
 @UseGuards(NotifyServiceGuard)
 export class NotifyEventController {
-  constructor(private readonly notifyService: NotifyService) {}
+  constructor(
+    private readonly notifyService: NotifyService,
+    private readonly submissionService: NotifySubmissionService,
+  ) {}
 
+  /**
+   * Send an event's notification. The API-key counterpart of
+   * NotifySimpleFrontendController.sendEventNotification: the template, sender, header and
+   * recipients all come from the event's active channel settings.
+   */
   @Version('1')
   @Post()
-  @HttpCode(501)
-  eventTypeSend(@Body() _body: any) {
-    return this.notifyService.notImplemented()
+  @HttpCode(202)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  @ApiOperation({ summary: "Send an event's notification" })
+  @ApiBody({
+    type: NotifyEventSendRequest,
+    examples: {
+      send: {
+        summary: 'Send an event',
+        value: {
+          eventId: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Accepted for delivery.',
+    type: NotificationAcceptanceResponse,
+  })
+  @ApiResponse({ status: 400, description: 'Malformed request.' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  eventSend(
+    @Req() req: any,
+    @Body() body: NotifyEventSendRequest,
+  ): Promise<NotificationAcceptanceResponse> {
+    return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 
   @Version('1')
