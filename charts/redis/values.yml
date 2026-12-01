@@ -144,7 +144,11 @@ metrics:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest: on :latest the three pods in one release had already
+    # drifted onto two different exporter builds (CCP-6557).
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-exporter
+    digest: "sha256:81a8259627e4fb2d5e16106f8e57eb7ffa3cd6d1ad3815d5e484e5b3c065b0f7"
   #-- the exporter is idle between scrapes but spikes during them; 200m throttled it
   resources:
     requests:
