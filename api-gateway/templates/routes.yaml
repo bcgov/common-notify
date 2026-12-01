@@ -892,9 +892,26 @@ routes:
     request_buffering: true
     response_buffering: true
 
+  # /api/v1/events (service variant - API key)
+  # Prefix match, like the templates route, so it also covers /:eventId and its
+  # /channels/{email,sms}[/deactivate] sub-routes.
+  - name: ${ROUTE_PREFIX}events
+    tags: [${CONFIG_TAG}]
+    hosts:
+      - ${GATEWAY_HOSTNAME}
+    paths:
+      - ${PATH_PREFIX}/api/v1/events
+    methods:
+      - GET
+      - POST
+      - PATCH
+    strip_path: true
+    https_redirect_status_code: 426
+    path_handling: v0
+    request_buffering: true
+    response_buffering: true
+
   # /api/v1/frontend/events (frontend variant - list and create)
-  # Frontend-only: events are configured by tenant users through the UI, so there
-  # is no service-token variant.
   - name: ${ROUTE_PREFIX}events-frontend
     tags: [${CONFIG_TAG}]
     hosts:
@@ -1468,6 +1485,25 @@ plugins:
     tags: [${CONFIG_TAG}]
     enabled: true
     route: ${ROUTE_PREFIX}templates
+    config: *rateLimitConfig
+
+  # Events (service variant) - same key-auth, ACL header shim and rate limiting as templates
+  - name: key-auth
+    tags: [${CONFIG_TAG}]
+    protocols: [http, https]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
+    config: *keyAuthConfig
+  - name: acl
+    tags: [${CONFIG_TAG}]
+    protocols: [http, https]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
+    config: *aclHeaderConfig
+  - name: rate-limiting
+    tags: [${CONFIG_TAG}]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
     config: *rateLimitConfig
   # GC Notify clients authenticate with a single credential, sent the same way real
   # GC Notify expects it: `Authorization: ApiKey-v1 {key}`. They aren't expected to
