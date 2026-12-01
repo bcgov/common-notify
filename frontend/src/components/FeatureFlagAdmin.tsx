@@ -22,6 +22,7 @@ import GenericModal from './GenericModal'
 import ConfirmDialog from './ConfirmDialog'
 import FeatureFlagHistoryModal from './FeatureFlagHistoryModal'
 import TenantFlagSelect from './TenantFlagSelect'
+import type { TenantSelection } from './TenantFlagSelect'
 
 /**
  * Feature Flag Admin Component
@@ -227,8 +228,11 @@ function CreateFlagFormModal({
   const flags = useAppSelector(selectAllFeatureFlagsList)
   const [code, setCode] = useState('')
   const [enabled, setEnabled] = useState(true)
-  const [tenantId, setTenantId] = useState('')
-  const [tenantSelectionValid, setTenantSelectionValid] = useState(true)
+  const [tenantSelection, setTenantSelection] = useState<TenantSelection>({
+    query: '',
+    tenant: null,
+  })
+  const tenantId = tenantSelection.tenant?.id ?? ''
   const [loading, setLoading] = useState(false)
 
   // Extract unique feature codes from all flags
@@ -241,14 +245,14 @@ function CreateFlagFormModal({
     if (!isOpen) {
       setCode('')
       setEnabled(true)
-      setTenantId('')
+      setTenantSelection({ query: '', tenant: null })
     }
   }, [isOpen])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!tenantSelectionValid) {
+    if (tenantSelection.query.trim() && !tenantSelection.tenant) {
       showErrorToast('Select a tenant from the results or choose Global (All Tenants).')
       return
     }
@@ -270,7 +274,7 @@ function CreateFlagFormModal({
       showSuccessToast('Feature flag created successfully')
       setCode('')
       setEnabled(true)
-      setTenantId('')
+      setTenantSelection({ query: '', tenant: null })
       onSuccess()
     } catch (err) {
       let errorMessage = 'Failed to create feature flag'
@@ -342,13 +346,7 @@ function CreateFlagFormModal({
         <label htmlFor="tenantId" className="form-label">
           Tenants <span className="text-muted">(optional)</span>
         </label>
-        {isOpen && (
-          <TenantFlagSelect
-            value={tenantId}
-            onChange={setTenantId}
-            onValidityChange={setTenantSelectionValid}
-          />
-        )}
+        {isOpen && <TenantFlagSelect value={tenantSelection} onChange={setTenantSelection} />}
         <small className="form-text text-muted">
           Leave empty to create a global flag, or select a specific tenant for an override
         </small>

@@ -264,6 +264,20 @@ describe('FeatureFlagAdmin', () => {
     )
   })
 
+  it('does not search again after selecting a tenant', async () => {
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'Test')
+    await userEvent.click(await screen.findByRole('option', { name: 'Test tenant' }))
+    const requestCount = vi.mocked(adminApi.searchTenants).mock.calls.length
+    // Wait beyond the debounce so an accidental search for the selected name would run.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(input).toHaveValue('Test tenant')
+    expect(adminApi.searchTenants).toHaveBeenCalledTimes(requestCount)
+    expect(adminApi.searchTenants).not.toHaveBeenCalledWith('Test tenant')
+  })
+
   it('creates a tenant override', async () => {
     setup()
     await openCreate()

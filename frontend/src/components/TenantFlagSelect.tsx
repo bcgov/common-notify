@@ -1,46 +1,37 @@
 import { useEffect, useState } from 'react'
+import { Button } from '@bcgov/design-system-react-components'
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from 'react-aria-components'
 import adminApi from '@/api/admin.api'
 import type { TenantReference } from '@/api/admin.api'
 import '@/scss/components/typeahead-search-field.scss'
 
+export interface TenantSelection {
+  query: string
+  tenant: TenantReference | null
+}
+
 export default function TenantFlagSelect({
   value,
   onChange,
-  onValidityChange,
-}: Readonly<{
-  value: string
-  onChange: (id: string) => void
-  onValidityChange: (valid: boolean) => void
-}>) {
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<TenantReference | null>(null)
-  const [options, setOptions] = useState<TenantReference[]>([])
-  const [status, setStatus] = useState('Loading tenants…')
-
-  function changeQuery(text: string) {
-    setQuery(text)
-    setOptions([])
-    setStatus('Loading tenants…')
-  }
+}: Readonly<{ value: TenantSelection; onChange: (value: TenantSelection) => void }>) {
+  const { query, tenant } = value
+  const [result, setResult] = useState<{
+    query: string
+    items: TenantReference[]
+    status: string
+  } | null>(null)
 
   useEffect(() => {
-    onValidityChange(!query.trim() || !!value)
-  }, [query, value, onValidityChange])
-
-  useEffect(() => {
+    // Selecting a result fills the input without starting another search.
+    if (tenant) return
     let active = true
     const timer = setTimeout(() => {
       adminApi.searchTenants(query.trim()).then(
-        (tenants) => {
-          if (!active) return
-          setOptions(tenants)
-          setStatus(
-            tenants.length ? 'Showing up to 20 tenants. Type to refine.' : 'No tenants found.',
-          )
+        (items) => {
+          if (active) setResult({ query, items, status: items.length ? '' : 'No tenants found.' })
         },
         () => {
-          if (active) setStatus('Could not load tenants. Try searching again.')
+          if (active) setResult({ query, items: [], status: 'Could not load tenants. Try again.' })
         },
       )
     }, 300)
@@ -48,12 +39,11 @@ export default function TenantFlagSelect({
       active = false
       clearTimeout(timer)
     }
-  }, [query])
+  }, [query, tenant])
 
-  const items =
-    selected && !options.some((tenant) => tenant.id === selected.id)
-      ? [selected, ...options]
-      : options
+  const currentResult = result?.query === query ? result : null
+  const items = tenant ? [tenant] : (currentResult?.items ?? [])
+  const status = currentResult?.status ?? 'Loading tenants…'
 
   return (
     <>
@@ -62,24 +52,13 @@ export default function TenantFlagSelect({
         className="typeahead-search-field"
         items={items}
         inputValue={query}
-        selectedKey={value || null}
+        selectedKey={tenant?.id ?? null}
         onInputChange={(text) => {
-          changeQuery(text)
-          if (selected && text !== selected.name) {
-            setSelected(null)
-            onChange('')
-          }
+          if (text !== query) onChange({ query: text, tenant: null })
         }}
         onSelectionChange={(key) => {
-          if (key === null) {
-            setSelected(null)
-            onChange('')
-            return
-          }
-          const tenant = items.find((item) => item.id === key)
-          setSelected(tenant ?? null)
-          onChange(tenant?.id ?? '')
-          changeQuery(tenant?.name ?? '')
+          const selected = items.find((item) => item.id === key)
+          if (selected) onChange({ query: selected.name, tenant: selected })
         }}
         menuTrigger="focus"
         allowsCustomValue
@@ -93,34 +72,31 @@ export default function TenantFlagSelect({
           />
         </div>
         <Popover className="typeahead-search-field__popover" placement="bottom start" offset={4}>
-          <ListBox className="typeahead-search-field__list" renderEmptyState={() => status}>
-            {(tenant: TenantReference) => (
+          <ListBox
+            className="typeahead-search-field__list"
+            renderEmptyState={() => <span role="status">{status}</span>}
+          >
+            {(item: TenantReference) => (
               <ListBoxItem
-                id={tenant.id}
-                textValue={tenant.name}
+                id={item.id}
+                textValue={item.name}
                 className="typeahead-search-field__option"
               >
-                {tenant.name}
+                {item.name}
               </ListBoxItem>
             )}
           </ListBox>
         </Popover>
       </ComboBox>
-      <small role="status" className="form-text text-muted">
-        {status}
-      </small>
       <div>
-        <button
+        <Button
           type="button"
-          className="btn btn-link p-0"
-          onClick={() => {
-            setSelected(null)
-            changeQuery('')
-            onChange('')
-          }}
+          variant="link"
+          size="small"
+          onPress={() => onChange({ query: '', tenant: null })}
         >
           Global (All Tenants)
-        </button>
+        </Button>
       </div>
     </>
   )
