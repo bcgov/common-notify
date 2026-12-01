@@ -1,6 +1,4 @@
 # Redis configuration for job queues and caching
-# Based on BC Gov OpenShift best practices - using Sentinel architecture
-# Storage quota freed - ready for automated deployment
 architecture: replication
 global:
   storageClass: netapp-block-standard
@@ -91,14 +89,8 @@ replica:
       cpu: 500m
       memory: 1Gi
 sentinel:
-  # Sentinel is DISABLED. Every environment actually runs the replication
-  # architecture (separate redis-master + redis-replicas StatefulSets), and the
-  # app connects to `common-notify-redis-master`. This value used to say `true`,
-  # but the whole redis: block was nested and ignored, so Sentinel never ran.
-  # Enabling it now would switch to the `redis-node` topology, remove the
-  # `-redis-master` service the backend targets, and break the app. Keep it off.
   enabled: false
-  quorum: 1
+  quorum: 2
   podSecurityContext:
     enabled: true
     fsGroup: null
@@ -108,7 +100,11 @@ sentinel:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest to the same Redis 8.10.3 as the image above. The chart
+    # default is bitnami/redis-sentinel:latest, rebuilt as recently as 2026-11-29.
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-sentinel
+    digest: "sha256:4471c5162bae0543119a5d960272abe42c9b5a4fe6e7aba9cca49ffcb77130e8"
   persistence:
     enabled: true
     accessMode: ReadWriteOnce
@@ -152,7 +148,11 @@ metrics:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest: on :latest the three pods in one release had already
+    # drifted onto two different exporter builds (CCP-6557).
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-exporter
+    digest: "sha256:81a8259627e4fb2d5e16106f8e57eb7ffa3cd6d1ad3815d5e484e5b3c065b0f7"
   #-- the exporter is idle between scrapes but spikes during them; 200m throttled it
   resources:
     requests:
