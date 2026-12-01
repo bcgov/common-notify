@@ -10,6 +10,21 @@ vi.mock('@/common/api', () => ({
 }))
 
 describe('createFeatureFlag', () => {
+  it('retains the selected tenant name without sending it to the create endpoint', async () => {
+    const tenant = { id: 'tenant', name: 'Test tenant' }
+    vi.mocked(post).mockResolvedValue({ id: 'flag', tenantId: tenant.id })
+    const action = await createFeatureFlag({
+      code: 'X',
+      enabled: true,
+      tenantId: tenant.id,
+      tenant,
+    })(vi.fn(), vi.fn(), undefined)
+    expect(post).toHaveBeenLastCalledWith({
+      url: '/api/v1/frontend/admin/feature-flags',
+      params: { code: 'X', enabled: true, tenantId: tenant.id },
+    })
+    expect(action.payload).toEqual({ id: 'flag', tenantId: tenant.id, tenant })
+  })
   it("rejects with the server's message", async () => {
     vi.mocked(post).mockRejectedValue({ response: { data: { message: 'code already exists' } } })
 
