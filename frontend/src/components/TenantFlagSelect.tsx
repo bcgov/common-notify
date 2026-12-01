@@ -77,7 +77,7 @@ export default function TenantFlagSelect({
         <Popover className="typeahead-search-field__popover" placement="bottom start" offset={4}>
           <ListBox
             className="typeahead-search-field__list"
-            renderEmptyState={() => <span role="status">{emptyMessage}</span>}
+            renderEmptyState={() => <output>{emptyMessage}</output>}
           >
             {(item: TenantReference) => (
               <ListBoxItem
