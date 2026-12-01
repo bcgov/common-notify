@@ -100,7 +100,11 @@ sentinel:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest to the same Redis 8.10.3 as the image above. The chart
+    # default is bitnami/redis-sentinel:latest, rebuilt as recently as 2026-11-29.
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-sentinel
+    digest: "sha256:4471c5162bae0543119a5d960272abe42c9b5a4fe6e7aba9cca49ffcb77130e8"
   persistence:
     enabled: true
     accessMode: ReadWriteOnce
