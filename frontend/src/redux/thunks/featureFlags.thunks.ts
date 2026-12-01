@@ -64,13 +64,22 @@ export const fetchAllFeatureFlags = createAsyncThunk(
  */
 export const createFeatureFlag = createAsyncThunk(
   'featureFlags/create',
-  async (payload: { code: string; enabled: boolean; tenantId?: string }, { rejectWithValue }) => {
+  async (
+    payload: {
+      code: string
+      enabled: boolean
+      tenantId?: string
+      tenant?: { id: string; name: string }
+    },
+    { rejectWithValue },
+  ) => {
     try {
+      const { tenant, ...request } = payload
       const newFlag: FeatureFlag = await post({
         url: '/api/v1/frontend/admin/feature-flags',
-        params: payload,
+        params: request,
       })
-      return newFlag
+      return tenant ? { ...newFlag, tenant } : newFlag
     } catch (error) {
       return rejectWithValue(getApiErrorMessage(error, 'Failed to create feature flag'))
     }

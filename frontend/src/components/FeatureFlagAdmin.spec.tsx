@@ -8,7 +8,7 @@ import { getFeatureFlagHistory } from '@/api/featureFlags.api'
 import type { FeatureFlagHistoryEntry } from '@/interfaces/feature-flag.interface'
 import adminApi from '@/api/admin.api'
 
-vi.mock('@/api/admin.api', () => ({ default: { searchTenants: vi.fn() } }))
+vi.mock('@/api/admin.api', () => ({ default: { getTenantOptions: vi.fn() } }))
 
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
@@ -54,7 +54,7 @@ async function openCreate() {
 describe('FeatureFlagAdmin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(adminApi.searchTenants).mockResolvedValue([{ id: 'tenant', name: 'Test tenant' }])
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([{ id: 'tenant', name: 'Test tenant' }])
     mocks.save.mockResolvedValue(undefined)
     mocks.dispatch.mockReturnValue({ unwrap: () => mocks.save() })
   })
@@ -233,18 +233,66 @@ describe('FeatureFlagAdmin', () => {
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
     })
   })
-  it('loads tenants only when opened and debounces a typed search', async () => {
+  it('loads the directory only when opened and filters locally without a result cap', async () => {
+    const tenants = Array.from({ length: 100 }, (_, index) => ({
+      id: String(index),
+      name: 'Tenant ' + String(index).padStart(3, '0'),
+    })).reverse()
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue(tenants)
     setup()
-    expect(adminApi.searchTenants).not.toHaveBeenCalled()
+    expect(adminApi.getTenantOptions).not.toHaveBeenCalled()
     await openCreate()
-    await userEvent.type(screen.getByRole('combobox', { name: /Tenants/ }), 'Test')
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.click(input)
+    await screen.findByRole('option', { name: 'Tenant 000' })
+    expect(screen.getAllByRole('option')).toHaveLength(100)
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Tenant 000')
+    expect(screen.getAllByRole('option')[99]).toHaveTextContent('Tenant 099')
+    await userEvent.type(input, 'TENANT 099')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option', { name: 'Tenant 099' })).toBeInTheDocument()
+    await userEvent.clear(input)
+    expect(screen.getAllByRole('option')).toHaveLength(100)
+    expect(adminApi.getTenantOptions).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports directory loading failures', async () => {
+    vi.mocked(adminApi.getTenantOptions).mockRejectedValue(new Error('Unavailable'))
+    setup()
+    await openCreate()
+    await userEvent.click(screen.getByRole('combobox', { name: /Tenants/ }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not load tenants.')
+  })
+
+  it('supports keyboard selection and replacing the selected tenant', async () => {
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([
+      { id: 'tenant', name: 'Test tenant' },
+      { id: 'other', name: 'Other tenant' },
+    ])
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'Test')
     await screen.findByRole('option', { name: 'Test tenant' })
-    expect(adminApi.searchTenants).toHaveBeenCalledWith('Test')
-    expect(adminApi.searchTenants).not.toHaveBeenCalledWith('T')
+    await userEvent.keyboard('{Escape}')
+    expect(input).toHaveValue('Test')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(input).toHaveValue('Test tenant')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Other')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(input).toHaveValue('Other tenant')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(createFeatureFlag).toHaveBeenCalledWith({
+      code: 'sms',
+      enabled: true,
+      tenantId: 'other',
+      tenant: { id: 'other', name: 'Other tenant' },
+    })
   })
 
   it('requires a matching tenant or an explicit return to global scope', async () => {
-    vi.mocked(adminApi.searchTenants).mockResolvedValue([])
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([])
     setup()
     await openCreate()
     const input = screen.getByRole('combobox', { name: /Tenants/ })
@@ -264,18 +312,15 @@ describe('FeatureFlagAdmin', () => {
     )
   })
 
-  it('does not search again after selecting a tenant', async () => {
+  it('does not reload the directory after selecting a tenant', async () => {
     setup()
     await openCreate()
     const input = screen.getByRole('combobox', { name: /Tenants/ })
     await userEvent.type(input, 'Test')
     await userEvent.click(await screen.findByRole('option', { name: 'Test tenant' }))
-    const requestCount = vi.mocked(adminApi.searchTenants).mock.calls.length
-    // Wait beyond the debounce so an accidental search for the selected name would run.
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    const requestCount = vi.mocked(adminApi.getTenantOptions).mock.calls.length
     expect(input).toHaveValue('Test tenant')
-    expect(adminApi.searchTenants).toHaveBeenCalledTimes(requestCount)
-    expect(adminApi.searchTenants).not.toHaveBeenCalledWith('Test tenant')
+    expect(adminApi.getTenantOptions).toHaveBeenCalledTimes(requestCount)
   })
 
   it('creates a tenant override', async () => {
@@ -293,6 +338,7 @@ describe('FeatureFlagAdmin', () => {
       code: 'sms',
       enabled: false,
       tenantId: 'tenant',
+      tenant: { id: 'tenant', name: 'Test tenant' },
     })
   })
   it.each(['already exists', new Error('Unavailable'), {}])(

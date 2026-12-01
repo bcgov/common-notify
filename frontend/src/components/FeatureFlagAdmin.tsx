@@ -269,6 +269,7 @@ function CreateFlagFormModal({
           code: code.trim(),
           enabled,
           tenantId: tenantId || undefined,
+          ...(tenantSelection.tenant ? { tenant: tenantSelection.tenant } : {}),
         }),
       ).unwrap()
       showSuccessToast('Feature flag created successfully')

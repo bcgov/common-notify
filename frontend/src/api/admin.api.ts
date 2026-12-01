@@ -9,9 +9,9 @@ export interface TenantReference {
  * Admin API for managing tenants and API keys
  */
 export const adminApi = {
-  async searchTenants(search: string): Promise<TenantReference[]> {
+  async getTenantOptions(): Promise<TenantReference[]> {
     return get<TenantReference[]>({
-      ...generateApiParameters('/api/v1/admin/tenants/options', { search }),
+      ...generateApiParameters('/api/v1/admin/tenants/options'),
       skipGlobalLoading: true,
     })
   },

@@ -15,35 +15,35 @@ export default function TenantFlagSelect({
   onChange,
 }: Readonly<{ value: TenantSelection; onChange: (value: TenantSelection) => void }>) {
   const { query, tenant } = value
-  const [result, setResult] = useState<{
-    query: string
-    items: TenantReference[]
-    status: string
-  } | null>(null)
+  const [tenants, setTenants] = useState<TenantReference[]>([])
+  const [status, setStatus] = useState('Loading tenants...')
 
   useEffect(() => {
-    // Selecting a result fills the input without starting another search.
-    if (tenant) return
     let active = true
-    const timer = setTimeout(() => {
-      adminApi.searchTenants(query.trim()).then(
-        (items) => {
-          if (active) setResult({ query, items, status: items.length ? '' : 'No tenants found.' })
-        },
-        () => {
-          if (active) setResult({ query, items: [], status: 'Could not load tenants. Try again.' })
-        },
-      )
-    }, 300)
+    adminApi.getTenantOptions().then(
+      (items) => {
+        if (!active) return
+        setTenants(
+          [...items].sort(
+            (a, b) =>
+              a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) ||
+              a.id.localeCompare(b.id),
+          ),
+        )
+        setStatus('')
+      },
+      () => {
+        if (active) setStatus('Could not load tenants. Close and reopen the form to try again.')
+      },
+    )
     return () => {
       active = false
-      clearTimeout(timer)
     }
-  }, [query, tenant])
+  }, [])
 
-  const currentResult = result?.query === query ? result : null
-  const items = tenant ? [tenant] : (currentResult?.items ?? [])
-  const status = currentResult?.status ?? 'Loading tenants…'
+  const term = query.trim().toLocaleLowerCase()
+  const items = tenants.filter((item) => item.name.toLocaleLowerCase().includes(term))
+  const emptyMessage = status || 'No tenants found.'
 
   return (
     <>
@@ -54,7 +54,9 @@ export default function TenantFlagSelect({
         inputValue={query}
         selectedKey={tenant?.id ?? null}
         onInputChange={(text) => {
-          if (text !== query) onChange({ query: text, tenant: null })
+          if (text !== query) {
+            onChange({ query: text, tenant: null })
+          }
         }}
         onSelectionChange={(key) => {
           const selected = items.find((item) => item.id === key)
@@ -69,12 +71,13 @@ export default function TenantFlagSelect({
             id="tenantId"
             className="typeahead-search-field__input"
             placeholder="Search tenants by name…"
+            maxLength={200}
           />
         </div>
         <Popover className="typeahead-search-field__popover" placement="bottom start" offset={4}>
           <ListBox
             className="typeahead-search-field__list"
-            renderEmptyState={() => <span role="status">{status}</span>}
+            renderEmptyState={() => <span role="status">{emptyMessage}</span>}
           >
             {(item: TenantReference) => (
               <ListBoxItem
