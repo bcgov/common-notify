@@ -136,6 +136,25 @@ describe('events.api', () => {
   })
 
   describe('createEvent', () => {
+    it('preserves short-name conflict details for inline feedback', async () => {
+      vi.mocked(post).mockRejectedValue({
+        response: {
+          status: 409,
+          data: {
+            code: 'EVENT_SHORT_NAME_EXISTS',
+            field: 'eventShortName',
+            message: 'Event Short Name already exists',
+          },
+        },
+      })
+      await expect(
+        createEvent({ name: 'Permit', eventShortName: 'permit', description: 'Test' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        field: 'eventShortName',
+        message: 'Event Short Name already exists',
+      })
+    })
     const data = { name: 'Permit renewal' } as Parameters<typeof createEvent>[0]
 
     it('posts the new event', async () => {

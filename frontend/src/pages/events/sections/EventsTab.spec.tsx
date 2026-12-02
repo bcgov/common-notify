@@ -5,17 +5,25 @@ import EventsTab from './EventsTab'
 import type { EventSettingsValues } from './EventsTab'
 
 const saved: EventSettingsValues = {
+  eventShortName: 'permit-renewal',
   name: 'Permit renewal',
   description: 'Sent when a permit is about to expire',
 }
 
-const empty: EventSettingsValues = { name: '', description: '' }
+const empty: EventSettingsValues = { name: '', eventShortName: '', description: '' }
 
 function renderTab(
   values: EventSettingsValues = saved,
   { onSave = vi.fn().mockResolvedValue(undefined), isDisabled = false } = {},
 ) {
-  render(<EventsTab values={values} onSave={onSave} isDisabled={isDisabled} />)
+  render(
+    <EventsTab
+      values={values}
+      onSave={onSave}
+      isDisabled={isDisabled}
+      isCreating={values === empty}
+    />,
+  )
   return { onSave }
 }
 
@@ -24,6 +32,48 @@ const descriptionField = () => screen.getByRole('textbox', { name: /Event descri
 const saveButton = () => screen.getByRole('button', { name: 'Save Event Settings' })
 
 describe('EventsTab', () => {
+  it('suggests a short name until the user edits it', async () => {
+    renderTab(empty)
+    const field = screen.getByRole('textbox', { name: /Short name/ })
+    await userEvent.type(nameField(), 'Permit approved!')
+    expect(field).toHaveValue('permit-approved')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'custom-name')
+    await userEvent.type(nameField(), ' v2')
+    expect(field).toHaveValue('custom-name')
+  })
+
+  it('keeps a saved short name when the display name changes', async () => {
+    renderTab()
+    await userEvent.type(nameField(), ' v2')
+    expect(screen.getByRole('textbox', { name: /Short name/ })).toHaveValue('permit-renewal')
+  })
+
+  it('shows invalid format and prevents saving', async () => {
+    renderTab()
+    const field = screen.getByRole('textbox', { name: /Short name/ })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'invalid--name')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('shows a server conflict beside the field and clears it on edit', async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
+      )
+    renderTab(saved, { onSave })
+    const field = screen.getByRole('textbox', { name: /Short name/ })
+    await userEvent.type(field, '-v2')
+    await userEvent.click(saveButton())
+    expect(await screen.findByText('Event Short Name already exists')).toBeInTheDocument()
+    expect(saveButton()).toBeDisabled()
+    await userEvent.type(field, '-unique')
+    expect(screen.queryByText('Event Short Name already exists')).not.toBeInTheDocument()
+    expect(saveButton()).toBeEnabled()
+  })
   it('shows the saved name and description under the section heading', () => {
     renderTab()
 
@@ -69,6 +119,7 @@ describe('EventsTab', () => {
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith({
         name: 'Permit renewal',
+        eventShortName: 'permit-renewal',
         description: 'Sent when a permit is about to expire',
       }),
     )
@@ -88,6 +139,7 @@ describe('EventsTab', () => {
       expect(onSave).toHaveBeenCalledWith({
         name: 'Permit renewal',
         description: 'Sent 30 days before expiry',
+        eventShortName: 'permit-renewal',
       }),
     )
   })

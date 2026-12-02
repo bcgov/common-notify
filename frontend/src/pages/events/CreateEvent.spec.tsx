@@ -19,6 +19,19 @@ async function fillForm() {
 }
 
 describe('CreateEvent', () => {
+  it('shows short-name conflicts in a toast and beside the field', async () => {
+    vi.mocked(createEvent).mockRejectedValue(
+      Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
+    )
+    render(<CreateEvent />)
+    await fillForm()
+    expect(await screen.findByText('Event Short Name already exists')).toBeInTheDocument()
+    expect(showErrorToast).toHaveBeenCalledWith('Event Short Name already exists')
+    expect(screen.getByRole('textbox', { name: /Short name/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     state.canEdit = true
@@ -51,7 +64,11 @@ describe('CreateEvent', () => {
         params: { eventId: 'event-1' },
       }),
     )
-    expect(createEvent).toHaveBeenCalledWith({ name: 'Renewal', description: 'Annual renewal' })
+    expect(createEvent).toHaveBeenCalledWith({
+      name: 'Renewal',
+      eventShortName: 'renewal',
+      description: 'Annual renewal',
+    })
     expect(showSuccessToast).toHaveBeenCalled()
   })
   it.each([new Error('Unavailable'), 'failure'])(
