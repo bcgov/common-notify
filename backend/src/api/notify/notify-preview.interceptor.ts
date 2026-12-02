@@ -12,7 +12,14 @@ import { validate } from 'class-validator'
 import { from, Observable } from 'rxjs'
 import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import { NotifySimpleRequest } from './schemas/notify-simple-request'
+import { NotifyEventSendRequest } from './schemas/notify-event-send-request'
 import { NotifyPreviewService } from './services/notify-preview.service'
+import { EventNotificationResolver } from '../events/event-notification.resolver'
+
+type PreviewBody =
+  | typeof NotifySimpleRequest
+  | typeof NotifyEmailChannel
+  | typeof NotifyEventSendRequest
 
 export const NOTIFY_PREVIEW_BODY = 'notifyPreviewBody'
 
@@ -23,6 +30,7 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
   constructor(
     private readonly reflector: Reflector,
     private readonly previewService: NotifyPreviewService,
+    private readonly eventNotificationResolver: EventNotificationResolver,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
@@ -34,26 +42,38 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
   private async preview(context: ExecutionContext) {
     const http = context.switchToHttp()
     const request = http.getRequest()
-    const bodyType = this.reflector.get<typeof NotifySimpleRequest | typeof NotifyEmailChannel>(
-      NOTIFY_PREVIEW_BODY,
-      context.getHandler(),
-    )
+    const bodyType = this.reflector.get<PreviewBody>(NOTIFY_PREVIEW_BODY, context.getHandler())
     const body: object = request.body ?? {}
     if (typeof body !== 'object' || Array.isArray(body)) {
       throw new BadRequestException(['body must be an object'])
     }
     // Match the global ValidationPipe options and exception factory; the global filter
     // then produces the same fieldErrors/errors envelope as an ordinary send.
-    const instance = plainToInstance<NotifySimpleRequest | NotifyEmailChannel, object>(
-      bodyType,
-      body,
-    )
+    const instance = plainToInstance<
+      NotifySimpleRequest | NotifyEmailChannel | NotifyEventSendRequest,
+      object
+    >(bodyType, body)
     const errors = await validate(instance, {
       whitelist: true,
       forbidNonWhitelisted: true,
       forbidUnknownValues: false,
     })
     if (errors.length) throw this.validationException(errors)
+
+    if (bodyType === NotifyEventSendRequest) {
+      // Resolve the event exactly as the send does, so the preview shows its real recipients.
+      const { eventId, params } = instance as NotifyEventSendRequest
+      const resolved = await this.eventNotificationResolver.resolveSend(
+        request.tenant.id,
+        eventId,
+        params,
+        request.tenant.externalId,
+      )
+      const result = await this.previewService.render(request.tenant.id, resolved, resolved)
+      http.getResponse().status(200)
+      return result
+    }
+
     const emailOnly = bodyType === NotifyEmailChannel
     const envelope = emailOnly
       ? { email: instance as NotifyEmailChannel }

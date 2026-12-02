@@ -2156,15 +2156,6 @@ describe('Notify Controllers', () => {
       expect(doc.paths['/api/v1/notifyevent']).toBeUndefined()
     })
 
-    describe('POST /api/v1/notifyevent/preview', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent/preview')
-          .send({ template: 'test' })
-          .expect(501)
-      })
-    })
-
     describe('GET /api/v1/notifyevent/types', () => {
       it('should return 501 status', async () => {
         return request(app.getHttpServer()).get('/api/v1/notifyevent/types').expect(501)

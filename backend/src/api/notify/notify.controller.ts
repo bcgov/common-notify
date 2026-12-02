@@ -735,8 +735,8 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Kept out of the published spec while events are experimental: the send is live behind the
-// EVENTS flag, and preview and types are not implemented yet (they return 501). Remove this
+// Kept out of the published spec while events are experimental: the send and its preview are
+// live behind the EVENTS flag, and types are not implemented yet (they return 501). Remove this
 // when events are published.
 @ApiExcludeController()
 @ApiTags('Send')
@@ -779,18 +779,24 @@ export class NotifyEventController {
   })
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  @SetMetadata(NOTIFY_PREVIEW_BODY, NotifyEventSendRequest)
+  @UseInterceptors(NotifyPreviewInterceptor)
+  @ApiQuery({
+    name: 'preview',
+    required: false,
+    type: Boolean,
+    description:
+      'set to true to enable a preview of what would be sent, including template rendering, parameter substitution and recipients. No messages are sent.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: "Preview: rendered content and the event's recipients, keyed by channel.",
+  })
   eventSend(
     @Req() req: any,
     @Body() body: NotifyEventSendRequest,
   ): Promise<NotificationAcceptanceResponse> {
     return this.submissionService.submit(req, body, { eventSend: 'full' })
-  }
-
-  @Version('1')
-  @Post('preview')
-  @HttpCode(501)
-  eventTypePreview(@Body() _body: any) {
-    return this.notifyService.notImplemented()
   }
 
   @Version('1')

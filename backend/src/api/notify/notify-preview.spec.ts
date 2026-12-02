@@ -1,9 +1,15 @@
 import { Test } from '@nestjs/testing'
-import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common'
+import {
+  INestApplication,
+  UnprocessableEntityException,
+  ValidationPipe,
+  VersioningType,
+} from '@nestjs/common'
 import { getRepositoryToken } from '@nestjs/typeorm'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import request from 'supertest'
-import { NotifySimpleController } from './notify.controller'
+import { NotifyEventController, NotifySimpleController } from './notify.controller'
+import { EventNotificationResolver } from '../events/event-notification.resolver'
 import { NotifyPreviewService } from './services/notify-preview.service'
 import { PhoneNumberService } from './services/phone-number.service'
 import { TemplatesService } from '../templates/templates.service'
@@ -49,6 +55,7 @@ describe('Notify preview HTTP pipeline', () => {
   const queue = { add: vi.fn() }
   const usage = { recordUsage: vi.fn(), assertWithinLimits: vi.fn() }
   const safelist = { isEnforced: vi.fn(), findBlocked: vi.fn() }
+  const resolver = { resolveSend: vi.fn() }
   const sideEffects = [notification, details, queue, usage, safelist]
   const email = () => ({
     recipients: { to: ['Alice@example.com'], cc: ['copy@example.com'] },
@@ -74,7 +81,7 @@ describe('Notify preview HTTP pipeline', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [RenderingModule],
-      controllers: [NotifySimpleController],
+      controllers: [NotifySimpleController, NotifyEventController],
       providers: [
         NotifyPreviewService,
         PhoneNumberService,
@@ -90,6 +97,7 @@ describe('Notify preview HTTP pipeline', () => {
         { provide: TenantUsageService, useValue: usage },
         { provide: SafelistService, useValue: safelist },
         { provide: TenantSettingsService, useValue: tenantSettings },
+        { provide: EventNotificationResolver, useValue: resolver },
       ],
     })
       .useMocker(() => ({}))
@@ -111,7 +119,7 @@ describe('Notify preview HTTP pipeline', () => {
     binding.findOne.mockResolvedValue({
       id: 'key-1',
       tenantId: 'tenant-1',
-      tenant: { id: 'tenant-1', name: 'Test', isDeleted: false },
+      tenant: { id: 'tenant-1', externalId: 'cstar-tenant-1', name: 'Test', isDeleted: false },
     })
     flags.getFlagsForTenant.mockResolvedValue({ sms_notifications: true })
     flags.isEnabled.mockResolvedValue(true)
@@ -437,6 +445,62 @@ describe('Notify preview HTTP pipeline', () => {
     const normal = await post(path, body).expect(403)
     const preview = await post(`${path}?preview=true`, body).expect(403)
     expect(preview.body).toEqual(normal.body)
+  })
+
+  describe('POST /api/v1/notifyevent?preview=true', () => {
+    const eventId = '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17'
+    const postEvent = (body: object) =>
+      request(app.getHttpServer())
+        .post('/api/v1/notifyevent?preview=true')
+        .set('x-credential-identifier', 'test-credential')
+        .send(body)
+
+    it("renders the event's template for its resolved recipients", async () => {
+      const recipients = { to: ['alice@example.com'], bcc: ['records@example.com'] }
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients, content: { templateId } },
+      })
+
+      const response = await postEvent({ eventId, params: { name: 'Alice' } }).expect(200)
+
+      expect(response.body).toEqual({
+        email: {
+          recipients,
+          content: { subject: 'Hello Alice', body: 'Welcome Alice', bodyType: 'markdown' },
+        },
+      })
+      expect(resolver.resolveSend).toHaveBeenCalledWith(
+        'tenant-1',
+        eventId,
+        { name: 'Alice' },
+        'cstar-tenant-1',
+      )
+      expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
+    })
+
+    it.each([{ params: { name: 'Alice' } }, { eventId: 'not-a-uuid' }])(
+      'rejects an invalid body before resolving the event (case %#)',
+      async (body) => {
+        await postEvent(body).expect(400)
+        expect(resolver.resolveSend).not.toHaveBeenCalled()
+      },
+    )
+
+    it('passes a resolver error through unchanged', async () => {
+      resolver.resolveSend.mockRejectedValue(
+        new UnprocessableEntityException('This event has no template to send.'),
+      )
+      const response = await postEvent({ eventId }).expect(422)
+      expect(response.body.message).toBe('This event has no template to send.')
+      expect(repository.findById).not.toHaveBeenCalled()
+    })
+
+    it('keeps the EVENTS feature guard active', async () => {
+      flags.isEnabled.mockResolvedValue(false)
+      await postEvent({ eventId }).expect(403)
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
   })
 
   it('documents preview on all three routes', () => {
