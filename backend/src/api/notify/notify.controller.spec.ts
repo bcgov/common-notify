@@ -947,6 +947,33 @@ describe('Notify Controllers', () => {
           expectNothingAccepted()
         })
 
+        it('persists the resolved UUID for a full short-name send', async () => {
+          mockNotificationDedupService.enabled = false
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event')
+            .send({ eventShortName: 'permit-approved' })
+            .expect(202)
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
+        })
+
+        it.each(['event', 'event/test'])(
+          'returns 404 for an unavailable short name on %s',
+          async (route) => {
+            mockEventNotificationResolver.resolveEventId.mockRejectedValueOnce(
+              new HttpException('Event not found', HttpStatus.NOT_FOUND),
+            )
+            await request(app.getHttpServer())
+              .post(`/api/v1/frontend/notifysimple/${route}`)
+              .send({ eventShortName: 'unavailable' })
+              .expect(404)
+            expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+            expect(mockEventNotificationResolver.resolveTestSend).not.toHaveBeenCalled()
+            expect(mockNotificationService.create).not.toHaveBeenCalled()
+          },
+        )
+
         it.each([
           [undefined, 10],
           ['high', 5],
