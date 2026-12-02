@@ -24,6 +24,7 @@ vi.mock('@tanstack/react-router', () => ({
 let state: {
   tenant: { selectedTenant: { id: string } | null }
   auth: { user: { email: string } | null }
+  tenantSettings: { senderEmail: string | null }
 }
 vi.mock('@/redux/hooks', () => ({
   useAppSelector: (selector: (value: unknown) => unknown) => selector(state),
@@ -261,6 +262,7 @@ describe('EventsEmailTestSend', () => {
     state = {
       tenant: { selectedTenant: { id: 'tenant-1' } },
       auth: { user: { email: 'me@gov.bc.ca' } },
+      tenantSettings: { senderEmail: 'notify_noreply@gov.bc.ca' },
     }
     getEventByIdMock.mockResolvedValue(event)
     getTemplateByIdMock.mockResolvedValue(template)

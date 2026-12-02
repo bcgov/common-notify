@@ -176,9 +176,17 @@ export default function configuration() {
       fromNumber: defaultSmsFrom,
     },
 
+    // Amazon SES. Shares the region and the mounted IAM key with SMS (AWS_EMAIL_CREDENTIALS_DIR
+    // names the same Secret mount in OpenShift); unset (local dev) logs email instead of sending.
+    awsEmail: {
+      region: process.env.AWS_REGION || 'ca-central-1',
+      credentialsDir: process.env.AWS_EMAIL_CREDENTIALS_DIR,
+      from: defaultEmailFrom,
+    },
+
     // Delivery Adapter Selection
     delivery: {
-      email: process.env.DELIVERY_EMAIL_ADAPTER || 'ches',
+      email: process.env.DELIVERY_EMAIL_ADAPTER || 'aws',
       sms: process.env.DELIVERY_SMS_ADAPTER || 'aws',
       // Marks DEV/TEST sends on SMS bodies and email subjects; empty in PROD
       environmentPrefix:

@@ -13,6 +13,7 @@ describe('TenantSettingsController', () => {
 
   const mockService = {
     findByTenantId: vi.fn(),
+    getSenderAddress: vi.fn(),
     upsert: vi.fn(),
     upsertEmailSettings: vi.fn(),
     upsertSmsSettings: vi.fn(),
@@ -36,6 +37,15 @@ describe('TenantSettingsController', () => {
 
     controller = module.get(TenantSettingsController)
     vi.clearAllMocks()
+  })
+
+  it('reports the service-wide sender to any CSTAR role', () => {
+    mockService.getSenderAddress.mockReturnValue('notify_noreply@gov.bc.ca')
+
+    expect(controller.getSender()).toEqual({ senderEmail: 'notify_noreply@gov.bc.ca' })
+    expect(Reflect.getMetadata(ROLES_KEY, TenantSettingsController.prototype.getSender)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, TenantSettingsController.prototype.getSettings),
+    )
   })
 
   it('allows any CSTAR role to read via getSettings', () => {

@@ -61,7 +61,11 @@ describe('smsSettingsSlice', () => {
       const state = smsSettingsReducer(
         initialState,
         fetchSettings.fulfilled(
-          { ...tenantSettings, rateLimitPerMinute: { EMAIL: 750, SMS: 1000 } },
+          {
+            ...tenantSettings,
+            rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
+            senderEmail: 'notify_noreply@gov.bc.ca',
+          },
           '',
           undefined,
         ),

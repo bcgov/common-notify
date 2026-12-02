@@ -16,6 +16,7 @@ import { TenantSettings } from './entities/tenant-settings.entity'
 import { UpdateEmailSettingsDto } from './schemas/update-email-settings.dto'
 import { UpdateSmsSettingsDto } from './schemas/update-sms-settings.dto'
 import { UpdateTenantSettingsDto } from './schemas/update-tenant-settings.dto'
+import { SenderAddressDto } from './schemas/sender-address.dto'
 import { TenantSettingsService } from './tenant-settings.service'
 
 @ApiTags('tenant-settings')
@@ -42,6 +43,19 @@ export class TenantSettingsController {
   getSettings(@Req() req: Request): Promise<TenantSettings | null> {
     const tenant = (req as any).tenant as Tenant
     return this.tenantSettingsService.findByTenantId(tenant.id)
+  }
+
+  @Version('1')
+  @Get('sender')
+  @Roles(
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  )
+  @ApiOperation({ summary: 'Get the address every email is sent from' })
+  @ApiOkResponse({ type: SenderAddressDto })
+  getSender(): SenderAddressDto {
+    return { senderEmail: this.tenantSettingsService.getSenderAddress() }
   }
 
   @Version('1')

@@ -76,7 +76,11 @@ describe('emailSettingsSlice', () => {
       const state = emailSettingsReducer(
         initialState,
         fetchSettings.fulfilled(
-          { ...tenantSettings, rateLimitPerMinute: { EMAIL: 750, SMS: 1000 } },
+          {
+            ...tenantSettings,
+            rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
+            senderEmail: 'notify_noreply@gov.bc.ca',
+          },
           '',
           undefined,
         ),

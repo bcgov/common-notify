@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getApprovedEmailLogos,
+  getSenderEmail,
   getSettings,
   updateSmsSettings,
   updateTenantSettings,
@@ -56,9 +57,16 @@ describe('settings.api', () => {
     expect(get).toHaveBeenCalledWith(expect.objectContaining({ url: `${BASE_URL}/email-logos` }))
   })
 
+  it('loads the service-wide sender from the tenant settings route', async () => {
+    vi.mocked(get).mockResolvedValue({ senderEmail: 'notify_noreply@gov.bc.ca' })
+
+    await expect(getSenderEmail()).resolves.toBe('notify_noreply@gov.bc.ca')
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ url: `${BASE_URL}/sender` }))
+  })
+
   it('sends the tenant payload as the PATCH body on the per-tab route', async () => {
     vi.mocked(patch).mockResolvedValue({})
-    const data = { alertEmail: 'alerts@example.com', defaultSenderEmail: 'noreply' }
+    const data = { alertEmail: 'alerts@example.com' }
 
     await updateTenantSettings(data)
 
@@ -91,10 +99,7 @@ describe('settings.api', () => {
   it.each([
     ['getSettings', () => getSettings()],
     ['getApprovedEmailLogos', () => getApprovedEmailLogos()],
-    [
-      'updateTenantSettings',
-      () => updateTenantSettings({ alertEmail: null, defaultSenderEmail: 'noreply' }),
-    ],
+    ['updateTenantSettings', () => updateTenantSettings({ alertEmail: null })],
     [
       'updateSmsSettings',
       () =>
@@ -121,9 +126,9 @@ describe('settings.api', () => {
   it('surfaces a readable message when the user lacks permission', async () => {
     vi.mocked(patch).mockRejectedValue({ response: { status: 403 } })
 
-    await expect(
-      updateTenantSettings({ alertEmail: null, defaultSenderEmail: 'noreply' }),
-    ).rejects.toThrow('You do not have permission to modify the tenant settings')
+    await expect(updateTenantSettings({ alertEmail: null })).rejects.toThrow(
+      'You do not have permission to modify the tenant settings',
+    )
   })
 
   it('surfaces a readable message when the read is unauthorized', async () => {

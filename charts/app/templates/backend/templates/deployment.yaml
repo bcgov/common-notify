@@ -123,12 +123,15 @@ spec:
             # to the defaults in configuration.ts, which is why the adapter could not previously be
             # chosen per environment.
             - name: DELIVERY_EMAIL_ADAPTER
-              value: {{ .Values.backend.delivery.emailAdapter | default "ches" | quote }}
+              value: {{ .Values.backend.delivery.emailAdapter | default "aws" | quote }}
             - name: DELIVERY_SMS_ADAPTER
               value: {{ .Values.backend.delivery.smsAdapter | default "aws" | quote }}
             - name: AWS_REGION
               value: {{ .Values.backend.awsSms.region | quote }}
             - name: AWS_SMS_CREDENTIALS_DIR
+              value: /run/secrets/aws-sms
+            # SES email signs with the same IAM user's key as SMS.
+            - name: AWS_EMAIL_CREDENTIALS_DIR
               value: /run/secrets/aws-sms
             - name: REDIS_HOST
               value: {{ .Values.global.config.redisHost | default (printf "%s-redis-master" .Release.Name) }}
@@ -330,7 +333,7 @@ spec:
       volumes:
         - name: email-logo-seed-assets
           emptyDir: {}
-        # Optional so a namespace without it still starts; SMS sends then fail until it exists.
+        # Optional so a namespace without it still starts; SMS and SES email sends then fail until it exists.
         - name: aws-sms-credentials
           secret:
             secretName: {{ .Values.backend.awsSms.credentialsSecret | quote }}

@@ -33,6 +33,16 @@ export async function getSettings(): Promise<TenantSettings | null> {
   }
 }
 
+/** The address every email is sent from. Not per tenant: tenants choose only the reply-to. */
+export async function getSenderEmail(): Promise<string> {
+  try {
+    const params = generateApiParameters(`${BASE_URL}/sender`)
+    return (await get<{ senderEmail: string }>(params)).senderEmail
+  } catch (error) {
+    throw toReadableError(error, 'sender email', 'load')
+  }
+}
+
 /** Get the approved logos available for the authenticated tenant's email settings. */
 export async function getApprovedEmailLogos(): Promise<ApprovedEmailLogo[]> {
   try {

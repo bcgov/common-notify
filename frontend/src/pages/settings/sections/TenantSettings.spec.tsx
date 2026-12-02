@@ -41,6 +41,7 @@ vi.mock('@bcgov/design-system-react-components', () => ({
     isInvalid,
     errorMessage,
     isDisabled,
+    isReadOnly,
     iconRight: _iconRight,
     ...props
   }: any) => (
@@ -48,7 +49,8 @@ vi.mock('@bcgov/design-system-react-components', () => ({
       <input
         aria-invalid={Boolean(isInvalid)}
         disabled={isDisabled}
-        onChange={(event) => onChange(event.target.value)}
+        readOnly={isReadOnly}
+        onChange={(event) => onChange?.(event.target.value)}
         {...props}
       />
       {errorMessage && <span>{errorMessage}</span>}
@@ -69,7 +71,7 @@ function renderWithRoles(
     tenantSettings: {
       rateLimitPerMinute,
       alertEmail: 'saved@example.com',
-      defaultSenderEmail: 'noreply',
+      senderEmail: 'notify_noreply@gov.bc.ca',
       saving: false,
     },
     user: { current: { cstarRoles: roles } },
@@ -94,7 +96,6 @@ describe('TenantSettings section', () => {
       unwrap: () =>
         Promise.resolve({
           alertEmail: action.payload.alertEmail,
-          defaultSenderEmail: action.payload.defaultSenderEmail,
         }),
     }))
   })
@@ -133,7 +134,7 @@ describe('TenantSettings section', () => {
     renderWithRoles()
 
     expect(screen.getByLabelText('Alert email')).toHaveValue('saved@example.com')
-    expect(screen.getByLabelText('Default sending email address')).toHaveValue('noreply')
+    expect(screen.getByLabelText('Sending email address')).toHaveValue('notify_noreply@gov.bc.ca')
   })
 
   it('keeps Save disabled while the loaded value is unchanged', () => {
@@ -219,16 +220,14 @@ describe('TenantSettings section', () => {
     expect(saveButton()).toBeEnabled()
   })
 
-  it('blocks submit and flags the field when the required sender is cleared', () => {
+  it('shows the service-wide sender read-only, even to an admin', () => {
     renderWithRoles()
 
-    fireEvent.change(screen.getByLabelText('Default sending email address'), {
-      target: { value: '' },
-    })
-    fireEvent.submit(saveButton().closest('form')!)
-
-    expect(screen.getByText('Enter a default sending email address')).toBeInTheDocument()
-    expect(updateTenantSettings).not.toHaveBeenCalled()
+    const sender = screen.getByLabelText('Sending email address')
+    expect(sender).toHaveAttribute('readonly')
+    expect(
+      screen.getByText('Set by BC Notify for all tenants. It cannot be changed.'),
+    ).toBeVisible()
   })
 
   it('saves the normalized values and toasts on success', async () => {
@@ -242,7 +241,6 @@ describe('TenantSettings section', () => {
     await waitFor(() => {
       expect(updateTenantSettings).toHaveBeenCalledWith({
         alertEmail: 'changed@example.com',
-        defaultSenderEmail: 'noreply',
       })
       expect(showSuccessToast).toHaveBeenCalledWith('Tenant settings updated successfully')
     })

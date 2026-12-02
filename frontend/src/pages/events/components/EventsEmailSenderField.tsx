@@ -8,23 +8,15 @@ import {
 } from '@bcgov/design-system-react-components'
 
 const SENDER_EMAIL_TOOLTIP =
-  'Replies and bounce messages may be sent to this address, but the inbox is not monitored.'
+  'Every notification is sent from this address, which is not monitored. Replies go to the reply-to address set on the Email tab of your tenant settings.'
 
 type EventsEmailSenderFieldProps = {
+  /** The service-wide sender; empty while settings load. */
   value: string
-  onChange: (value: string) => void
-  isDisabled: boolean
-  /** Shown once there is something to report; the field is marked invalid while it is set. */
-  errorMessage: string
 }
 
-/** The email tab's required sender address, with a tooltip on how the address is used. */
-const EventsEmailSenderField: FC<EventsEmailSenderFieldProps> = ({
-  value,
-  onChange,
-  isDisabled,
-  errorMessage,
-}) => (
+/** The address the event's email is sent from: shown, never edited, since it is the same for all. */
+const EventsEmailSenderField: FC<EventsEmailSenderFieldProps> = ({ value }) => (
   <TextField
     label={
       (
@@ -48,14 +40,9 @@ const EventsEmailSenderField: FC<EventsEmailSenderFieldProps> = ({
       ) as unknown as string
     }
     value={value}
-    onChange={onChange}
-    description="The default sender email is based on your tenant but can be changed. It must be linked to a registered IDIR account or an approved email address."
+    description="Set by BC Notify for all tenants. It cannot be changed."
     size="small"
-    isDisabled={isDisabled}
-    isRequired
-    validationBehavior="aria"
-    isInvalid={Boolean(errorMessage)}
-    errorMessage={errorMessage}
+    isReadOnly
   />
 )
 
