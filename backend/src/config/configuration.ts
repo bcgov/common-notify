@@ -176,8 +176,8 @@ export default function configuration() {
       fromNumber: defaultSmsFrom,
     },
 
-    // Amazon SES. Shares the region and the mounted IAM key with SMS (AWS_EMAIL_CREDENTIALS_DIR
-    // names the same Secret mount in OpenShift); unset (local dev) logs email instead of sending.
+    // Amazon SES. Shares the region with SMS but signs with its own IAM user's mounted key;
+    // AWS_EMAIL_CREDENTIALS_DIR unset (local dev) logs email instead of sending.
     awsEmail: {
       region: process.env.AWS_REGION || 'ca-central-1',
       credentialsDir: process.env.AWS_EMAIL_CREDENTIALS_DIR,

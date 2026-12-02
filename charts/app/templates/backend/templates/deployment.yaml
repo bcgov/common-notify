@@ -130,9 +130,8 @@ spec:
               value: {{ .Values.backend.awsSms.region | quote }}
             - name: AWS_SMS_CREDENTIALS_DIR
               value: /run/secrets/aws-sms
-            # SES email signs with the same IAM user's key as SMS.
             - name: AWS_EMAIL_CREDENTIALS_DIR
-              value: /run/secrets/aws-sms
+              value: /run/secrets/aws-email
             - name: REDIS_HOST
               value: {{ .Values.global.config.redisHost | default (printf "%s-redis-master" .Release.Name) }}
             - name: REDIS_PORT
@@ -330,13 +329,20 @@ spec:
             - name: aws-sms-credentials
               mountPath: /run/secrets/aws-sms
               readOnly: true
+            - name: aws-email-credentials
+              mountPath: /run/secrets/aws-email
+              readOnly: true
       volumes:
         - name: email-logo-seed-assets
           emptyDir: {}
-        # Optional so a namespace without it still starts; SMS and SES email sends then fail until it exists.
+        # Optional so a namespace without them still starts; that channel's sends fail until it exists.
         - name: aws-sms-credentials
           secret:
             secretName: {{ .Values.backend.awsSms.credentialsSecret | quote }}
+            optional: true
+        - name: aws-email-credentials
+          secret:
+            secretName: {{ .Values.backend.awsEmail.credentialsSecret | quote }}
             optional: true
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:

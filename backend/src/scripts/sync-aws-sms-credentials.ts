@@ -9,8 +9,8 @@ import {
 import { describeError } from '../common/utils/describe-error'
 
 /**
- * Copies the SMS IAM user's current access key from Parameter Store into the Secret the backend
- * mounts. Run by the aws-sms-credentials-sync CronJob.
+ * Copies an IAM user's current access key from Parameter Store into the Secret the backend
+ * mounts. Run by one CronJob per IAM user (SMS and SES email), see aws-credentials-sync.yaml.
  *
  * The BC Gov IAM User Service creates a new key every two days, deletes the previous one two days
  * later, and writes both to `/iam_users/<user>_keys`. Reading that parameter takes a working key,
@@ -115,27 +115,25 @@ export function kubernetesSecret(
 }
 
 async function main(logger: Logger): Promise<void> {
-  const { AWS_REGION, AWS_SMS_KEYS_PARAMETER, AWS_SMS_CREDENTIALS_SECRET } = process.env
-  if (!AWS_REGION || !AWS_SMS_KEYS_PARAMETER || !AWS_SMS_CREDENTIALS_SECRET) {
-    throw new Error(
-      'AWS_REGION, AWS_SMS_KEYS_PARAMETER and AWS_SMS_CREDENTIALS_SECRET are required',
-    )
+  const { AWS_REGION, AWS_KEYS_PARAMETER, AWS_CREDENTIALS_SECRET } = process.env
+  if (!AWS_REGION || !AWS_KEYS_PARAMETER || !AWS_CREDENTIALS_SECRET) {
+    throw new Error('AWS_REGION, AWS_KEYS_PARAMETER and AWS_CREDENTIALS_SECRET are required')
   }
   const result = await syncAwsSmsCredentials(
-    kubernetesSecret(AWS_SMS_CREDENTIALS_SECRET),
-    parameterStoreKeyFetcher(AWS_REGION, AWS_SMS_KEYS_PARAMETER),
+    kubernetesSecret(AWS_CREDENTIALS_SECRET),
+    parameterStoreKeyFetcher(AWS_REGION, AWS_KEYS_PARAMETER),
   )
   logger.log(
     result === 'updated'
-      ? `Secret ${AWS_SMS_CREDENTIALS_SECRET} updated to the current access key`
-      : `Secret ${AWS_SMS_CREDENTIALS_SECRET} already holds the current access key`,
+      ? `Secret ${AWS_CREDENTIALS_SECRET} updated to the current access key`
+      : `Secret ${AWS_CREDENTIALS_SECRET} already holds the current access key`,
   )
 }
 
 if (require.main === module) {
-  const logger = new Logger('SyncAwsSmsCredentials')
+  const logger = new Logger('SyncAwsCredentials')
   main(logger).catch((error: unknown) => {
-    logger.error(`AWS SMS credential sync failed: ${describeError(error)}`)
+    logger.error(`AWS credential sync failed: ${describeError(error)}`)
     process.exitCode = 1
   })
 }
