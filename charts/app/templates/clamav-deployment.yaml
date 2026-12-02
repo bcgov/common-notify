@@ -164,7 +164,9 @@ spec:
               memory: 1Gi
             limits:
               cpu: 2
-              memory: 2Gi
+              # A reload loads a second copy of the DB alongside the live one
+              # (ConcurrentDatabaseReload), so the peak is roughly double the request.
+              memory: 3Gi
           volumeMounts:
             - name: clamav-data
               mountPath: /var/lib/clamav
