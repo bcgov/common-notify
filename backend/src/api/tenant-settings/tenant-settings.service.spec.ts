@@ -63,7 +63,7 @@ describe('TenantSettingsService', () => {
             get: (key: string) =>
               ({
                 'events.senderEmailDomain': 'gov.bc.ca',
-                'ches.from': 'notify_noreply@gov.bc.ca',
+                'defaults.email.from': 'notify_noreply@gov.bc.ca',
               })[key],
           },
         },
@@ -95,32 +95,33 @@ describe('TenantSettingsService', () => {
     })
   })
 
-  describe('getSenderAddress', () => {
+  describe('getReplyToAddress', () => {
     it('appends the domain to the stored local part', async () => {
+      mockRepository.findOne.mockResolvedValue({ ...mockTenantSettings, replyToEmail: 'permits' })
+
+      await expect(service.getReplyToAddress('tenant-uuid-1')).resolves.toBe('permits@gov.bc.ca')
+    })
+
+    it('ignores the tenant sender, which no longer sets anything', async () => {
       mockRepository.findOne.mockResolvedValue({
         ...mockTenantSettings,
         defaultSenderEmail: 'permits',
+        replyToEmail: null,
       })
 
-      await expect(service.getSenderAddress('tenant-uuid-1')).resolves.toBe('permits@gov.bc.ca')
-    })
-
-    it('returns null when the tenant has no sender configured', async () => {
-      mockRepository.findOne.mockResolvedValue({ ...mockTenantSettings, defaultSenderEmail: null })
-
-      await expect(service.getSenderAddress('tenant-uuid-1')).resolves.toBeNull()
+      await expect(service.getReplyToAddress('tenant-uuid-1')).resolves.toBeNull()
     })
 
     it('returns null when the stored value is blank', async () => {
-      mockRepository.findOne.mockResolvedValue({ ...mockTenantSettings, defaultSenderEmail: '  ' })
+      mockRepository.findOne.mockResolvedValue({ ...mockTenantSettings, replyToEmail: '  ' })
 
-      await expect(service.getSenderAddress('tenant-uuid-1')).resolves.toBeNull()
+      await expect(service.getReplyToAddress('tenant-uuid-1')).resolves.toBeNull()
     })
 
     it('returns null when the tenant has no settings row at all', async () => {
       mockRepository.findOne.mockResolvedValue(null)
 
-      await expect(service.getSenderAddress('tenant-uuid-1')).resolves.toBeNull()
+      await expect(service.getReplyToAddress('tenant-uuid-1')).resolves.toBeNull()
     })
   })
 
@@ -141,22 +142,10 @@ describe('TenantSettingsService', () => {
     })
   })
 
-  describe('resolveSenderAddress', () => {
-    it('prefers the tenant sender', async () => {
-      mockRepository.findOne.mockResolvedValue({
-        ...mockTenantSettings,
-        defaultSenderEmail: 'permits',
-      })
-
-      await expect(service.resolveSenderAddress('tenant-uuid-1')).resolves.toBe('permits@gov.bc.ca')
-    })
-
-    it('falls back to the service-wide address when the tenant has no sender', async () => {
-      mockRepository.findOne.mockResolvedValue({ ...mockTenantSettings, defaultSenderEmail: null })
-
-      await expect(service.resolveSenderAddress('tenant-uuid-1')).resolves.toBe(
-        'notify_noreply@gov.bc.ca',
-      )
+  describe('getSenderAddress', () => {
+    it('is the service-wide address, whatever the tenant has stored', () => {
+      expect(service.getSenderAddress()).toBe('notify_noreply@gov.bc.ca')
+      expect(mockRepository.findOne).not.toHaveBeenCalled()
     })
   })
 
@@ -207,6 +196,16 @@ describe('TenantSettingsService', () => {
       expect(existingSettings.updatedBy).toBe('updater-guid')
       expect(mockRepository.save).toHaveBeenCalledWith(existingSettings)
       expect(result).toEqual(savedSettings)
+    })
+
+    it('keeps the stored sender when a save leaves it out', async () => {
+      const existingSettings = { ...mockTenantSettings, defaultSenderEmail: 'permits' }
+      mockRepository.findOne.mockResolvedValue(existingSettings)
+      mockRepository.save.mockResolvedValue(existingSettings)
+
+      await service.upsert('tenant-uuid-1', { alertEmail: 'a@example.com' }, 'updater-guid')
+
+      expect(existingSettings.defaultSenderEmail).toBe('permits')
     })
 
     it('should clear alertEmail when it is set to null', async () => {

@@ -12,6 +12,7 @@ import type { AppliedNotification } from './EventsTestSendPreviewModal'
 import type { EventEmailSettings } from '@/api/events.api'
 import type { TemplateResponse } from '@/api/templates.api'
 import { rowRecipient } from '@/utils/bulkNotificationsCsv'
+import { useAppSelector } from '@/redux/hooks'
 import type { ParsedCsv } from '@/utils/bulkNotificationsCsv'
 
 interface EventsTestSendReviewNotificationProps {
@@ -42,6 +43,8 @@ const EventsTestSendReviewNotification: FC<EventsTestSendReviewNotificationProps
   applied,
   onApply,
 }) => {
+  // Every email is sent from the one service-wide address, never the event's own.
+  const senderEmail = useAppSelector((state) => state.tenantSettings.senderEmail)
   const [isEditValuesOpen, setEditValuesOpen] = useState(false)
   const csvRowCount = readyRows?.rows.length ?? 0
 
@@ -93,7 +96,7 @@ const EventsTestSendReviewNotification: FC<EventsTestSendReviewNotificationProps
           emailSettings={emailSettings}
           template={template}
           envelope={{
-            from: emailSettings.senderEmail ?? '',
+            from: senderEmail ?? '',
             to: readyRows ? rowRecipient(readyRows, previewRow, 'email') : (recipientEmail ?? ''),
           }}
           rendered={readyRows ? (rowRendered ?? undefined) : applied?.rendered}
@@ -106,7 +109,7 @@ const EventsTestSendReviewNotification: FC<EventsTestSendReviewNotificationProps
           onClose={() => setEditValuesOpen(false)}
           template={template}
           emailSettings={emailSettings}
-          from={emailSettings.senderEmail ?? ''}
+          from={senderEmail ?? ''}
           to={recipientEmail ?? ''}
           values={applied?.values ?? {}}
           onApply={(next) => {

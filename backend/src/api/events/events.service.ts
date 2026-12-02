@@ -398,12 +398,11 @@ export class EventsService {
     // rather than the stored one: switching the channel on requires the settings being saved
     // with it to be complete. The recipient half is only enforced here, since the constraint
     // cannot see the recipient table. An inactive channel can be saved half-filled.
-    if (
-      updateDto.active &&
-      (!senderEmail || !this.hasToRecipient(recipients, cstarGroups) || !templateId)
-    ) {
+    // No sender is required: every email goes from the service-wide sender, and senderEmail is
+    // only a stand-in reply-to for events saved before that.
+    if (updateDto.active && (!this.hasToRecipient(recipients, cstarGroups) || !templateId)) {
       throw new BadRequestException(
-        'The email channel cannot be activated until a sender email address, at least one recipient (an address or a CSTAR group), and a template are set',
+        'The email channel cannot be activated until at least one recipient (an address or a CSTAR group) and a template are set',
       )
     }
 

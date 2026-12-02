@@ -24,35 +24,26 @@ export class TenantSettingsService {
   }
 
   /**
-   * The address this tenant's email is sent from, or null to fall back to the service-wide
-   * `ches.from`.
-   *
-   * `default_sender_email` holds only the local part - the Settings tab appends the domain when
-   * it shows the field - so the domain is put back here from the same config value an event's
-   * own sender address is held to.
+   * The address every email is sent from (DEFAULT_EMAIL_FROM). One address for the whole service:
+   * tenants choose only where replies go (getReplyToAddress), never the sender.
    */
-  async getSenderAddress(tenantId: string): Promise<string | null> {
+  getSenderAddress(): string {
+    return this.configService.get<string>('defaults.email.from') ?? 'notify_noreply@gov.bc.ca'
+  }
+
+  /**
+   * Where replies to this tenant's email go, or null for the sender itself. `reply_to_email`
+   * holds only the local part - the Settings tab appends the domain when it shows the field.
+   */
+  async getReplyToAddress(tenantId: string): Promise<string | null> {
     const settings = await this.findByTenantId(tenantId)
-    const localPart = settings?.defaultSenderEmail?.trim()
+    const localPart = settings?.replyToEmail?.trim()
     if (!localPart) {
       return null
     }
 
     const domain = this.configService.get<string>('events.senderEmailDomain') || 'gov.bc.ca'
     return `${localPart}@${domain}`
-  }
-
-  /**
-   * The address a send from this tenant will actually come from: its own configured sender, else
-   * the service-wide default the email transports fall back to. One resolution, so a response or
-   * a preview that reports the sender cannot drift from the address delivery uses.
-   */
-  async resolveSenderAddress(tenantId: string): Promise<string> {
-    return (
-      (await this.getSenderAddress(tenantId)) ??
-      this.configService.get<string>('ches.from') ??
-      this.configService.get<string>('defaults.email.from')
-    )
   }
 
   /**
@@ -82,7 +73,7 @@ export class TenantSettingsService {
 
       if (existing) {
         existing.alertEmail = dto.alertEmail
-        existing.defaultSenderEmail = dto.defaultSenderEmail
+        existing.defaultSenderEmail = dto.defaultSenderEmail ?? existing.defaultSenderEmail
         existing.updatedBy = updatedBy ?? existing.updatedBy
 
         const savedSettings = await this.tenantSettingsRepository.save(existing)
@@ -93,7 +84,7 @@ export class TenantSettingsService {
       const settings = this.tenantSettingsRepository.create({
         tenantId,
         alertEmail: dto.alertEmail,
-        defaultSenderEmail: dto.defaultSenderEmail,
+        defaultSenderEmail: dto.defaultSenderEmail ?? null,
         createdBy: updatedBy ?? null,
       })
 

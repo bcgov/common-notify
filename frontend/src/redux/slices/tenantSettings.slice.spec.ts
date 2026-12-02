@@ -7,14 +7,14 @@ describe('tenantSettingsSlice', () => {
   const initialState = {
     rateLimitPerMinute: undefined,
     alertEmail: null,
-    defaultSenderEmail: null,
+    senderEmail: null,
     saving: false,
   }
 
   const loadedState = {
     rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
     alertEmail: 'alerts@example.com',
-    defaultSenderEmail: 'noreply',
+    senderEmail: 'notify_noreply@gov.bc.ca',
     emailLogoId: null,
     saving: false,
   }
@@ -52,7 +52,6 @@ describe('tenantSettingsSlice', () => {
       )
 
       expect(state.alertEmail).toBeNull()
-      expect(state.defaultSenderEmail).toBeNull()
       expect(state.rateLimitPerMinute).toBeUndefined()
       expect(state.error).toBeUndefined()
     })
@@ -61,14 +60,19 @@ describe('tenantSettingsSlice', () => {
       const state = tenantSettingsReducer(
         initialState,
         fetchSettings.fulfilled(
-          { ...tenantSettings, rateLimitPerMinute: { EMAIL: 750, SMS: 1000 } },
+          {
+            ...tenantSettings,
+            rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
+            senderEmail: 'notify_noreply@gov.bc.ca',
+          },
           '',
           undefined,
         ),
       )
 
       expect(state.alertEmail).toBe('alerts@example.com')
-      expect(state.defaultSenderEmail).toBe('noreply')
+      // The service-wide sender, not the tenant's stored (and unused) defaultSenderEmail.
+      expect(state.senderEmail).toBe('notify_noreply@gov.bc.ca')
       expect(state.rateLimitPerMinute).toEqual({ EMAIL: 750, SMS: 1000 })
     })
 
@@ -76,7 +80,7 @@ describe('tenantSettingsSlice', () => {
       const state = tenantSettingsReducer(loadedState, fetchSettings.fulfilled(null, '', undefined))
 
       expect(state.alertEmail).toBeNull()
-      expect(state.defaultSenderEmail).toBeNull()
+      expect(state.senderEmail).toBeNull()
     })
 
     // Load errors are surfaced by Settings.tsx, which owns the page-level gate; storing
@@ -95,11 +99,7 @@ describe('tenantSettingsSlice', () => {
     it('should handle pending state', () => {
       const state = tenantSettingsReducer(
         initialState,
-        updateTenantSettings.pending(
-          '',
-          { alertEmail: 'alerts@example.com', defaultSenderEmail: 'noreply' },
-          {},
-        ),
+        updateTenantSettings.pending('', { alertEmail: 'alerts@example.com' }, {}),
       )
 
       expect(state.saving).toBe(true)
@@ -110,18 +110,15 @@ describe('tenantSettingsSlice', () => {
       const payload = {
         ...tenantSettings,
         alertEmail: 'updated@example.com',
-        defaultSenderEmail: 'no-reply',
       }
       const state = tenantSettingsReducer(
         { ...initialState, saving: true },
         updateTenantSettings.fulfilled(payload, '', {
           alertEmail: 'updated@example.com',
-          defaultSenderEmail: 'no-reply',
         }),
       )
 
       expect(state.alertEmail).toBe('updated@example.com')
-      expect(state.defaultSenderEmail).toBe('no-reply')
       expect(state.saving).toBe(false)
     })
 
@@ -129,12 +126,7 @@ describe('tenantSettingsSlice', () => {
       const error = 'Failed to update tenant settings'
       const state = tenantSettingsReducer(
         { ...initialState, saving: true },
-        updateTenantSettings.rejected(
-          new Error(),
-          '',
-          { alertEmail: 'alerts@example.com', defaultSenderEmail: 'noreply' },
-          error,
-        ),
+        updateTenantSettings.rejected(new Error(), '', { alertEmail: 'alerts@example.com' }, error),
       )
 
       expect(state.saving).toBe(false)

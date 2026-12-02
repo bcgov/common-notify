@@ -380,7 +380,7 @@ export class TemplatesService {
       html:
         rendered.bodyType === 'text' ? undefined : toEmailHtml(rendered.body, rendered.bodyType),
       // The address the send would actually use, resolved exactly as delivery resolves it.
-      from: await this.tenantSettingsService.resolveSenderAddress(tenantId),
+      from: this.tenantSettingsService.getSenderAddress(),
     }
   }
 

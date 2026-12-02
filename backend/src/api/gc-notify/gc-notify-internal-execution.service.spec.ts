@@ -53,7 +53,7 @@ describe('GcNotifyInternalExecutionService', () => {
   const mockBulkValidationService = { validateRows: vi.fn() }
   const mockTenantUsageService = { assertWithinLimits: vi.fn(), recordUsage: vi.fn() }
   const mockSmsSegmentService = { countSegments: vi.fn() }
-  let mockTenantSettingsService: { resolveSenderAddress: ReturnType<typeof vi.fn> }
+  let mockTenantSettingsService: { getSenderAddress: ReturnType<typeof vi.fn> }
   // Disabled unless a test opts in, so the rest of the suite runs the undeduplicated path.
   let mockNotificationDedupService: {
     enabled: boolean
@@ -102,9 +102,9 @@ describe('GcNotifyInternalExecutionService', () => {
     // existing expectations in this suite.
     mockSafelistService = { findBlocked: vi.fn().mockResolvedValue([]) }
     mockBulkValidationService.validateRows.mockReturnValue({ valid: true, errors: [] })
-    // The response reports the address delivery will send from, resolved for this tenant.
+    // The response reports the address delivery will send from.
     mockTenantSettingsService = {
-      resolveSenderAddress: vi.fn().mockResolvedValue('permits@gov.bc.ca'),
+      getSenderAddress: vi.fn().mockReturnValue('notify_noreply@gov.bc.ca'),
     }
     mockNotificationDedupService = {
       enabled: false,
@@ -196,7 +196,7 @@ describe('GcNotifyInternalExecutionService', () => {
         id: 'notif-1',
         reference: 'ref-1',
         content: {
-          from_email: 'permits@gov.bc.ca',
+          from_email: 'notify_noreply@gov.bc.ca',
           body: 'Welcome Alice',
           subject: 'Hello Alice',
         },
@@ -280,7 +280,7 @@ describe('GcNotifyInternalExecutionService', () => {
       expect((result.content as any).subject).toBe('Q&amp;A session')
     })
 
-    it('reports the tenant sender delivery will use, not a separate configured value', async () => {
+    it('reports the service-wide sender delivery will use', async () => {
       mockTemplatesRepository.findById.mockResolvedValue({
         id: 'tpl-1',
         version: 3,
@@ -295,12 +295,9 @@ describe('GcNotifyInternalExecutionService', () => {
         id: 'notif-1',
         createdAt: new Date('2026-01-01T00:00:00Z'),
       })
-      mockTenantSettingsService.resolveSenderAddress.mockResolvedValue('alerts@gov.bc.ca')
-
       const result = await service.sendEmail(body, TENANT_ID)
 
-      expect(mockTenantSettingsService.resolveSenderAddress).toHaveBeenCalledWith(TENANT_ID)
-      expect(result.content.from_email).toBe('alerts@gov.bc.ca')
+      expect(result.content.from_email).toBe('notify_noreply@gov.bc.ca')
     })
 
     it('forwards a list personalisation value to the renderer', async () => {

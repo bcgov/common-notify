@@ -19,34 +19,17 @@ export type EmailSettingsValues = {
   headerTitle: string
 }
 
-// Used to validate that the sender address is a gov.bc.ca domain
-export const SENDER_EMAIL_DOMAIN = 'gov.bc.ca'
-
 // What a recipient source contributes while its checkbox is off. Its own fields are left holding
 // what was entered, so checking it back on restores them, but nothing there is saved or validated.
 const NO_SELECTION: RecipientAddresses & CstarGroupSelections = { to: [], cc: [], bcc: [] }
 
-/** Empty string when the address is usable as a sender; otherwise why it isn't. */
-function senderEmailProblem(value: string): string {
-  if (value === '') return ''
-  if (!isValidEmail(value)) return 'Enter a valid sender email address.'
-  if (value.toLowerCase().split('@').pop() !== SENDER_EMAIL_DOMAIN) {
-    return `The sender email address must be an @${SENDER_EMAIL_DOMAIN} address.`
-  }
-  return ''
-}
-
 type EmailSettingsForm = {
-  senderEmail: string
   recipients: { sources: string[]; addresses: RecipientAddresses; groups: CstarGroupSelections }
   templateId: string | undefined
 }
 
 /** What the form would save, and every problem with it. */
-export function validateEmailSettings({ senderEmail, recipients, templateId }: EmailSettingsForm) {
-  const senderEmailFormatError = senderEmailProblem(senderEmail)
-  const senderEmailError =
-    senderEmail === '' ? 'Sender email address cannot be empty.' : senderEmailFormatError
+export function validateEmailSettings({ recipients, templateId }: EmailSettingsForm) {
   // Only the sources ticked in Recipient(s) reach the validation + save.
   const selectedRecipients = recipients.sources
   const submittedRecipients = selectedRecipients.includes(ADDITIONAL_RECIPIENTS_ID)
@@ -64,7 +47,7 @@ export function validateEmailSettings({ senderEmail, recipients, templateId }: E
     invalidRecipients.to.length > 0 ||
     invalidRecipients.cc.length > 0 ||
     invalidRecipients.bcc.length > 0
-  const hasValidationError = Boolean(senderEmailFormatError) || recipientsHaveError
+  const hasValidationError = recipientsHaveError
   // Must include at least one 'To' recipient
   const recipientSelectionError =
     selectedRecipients.length === 0 ||
@@ -72,7 +55,7 @@ export function validateEmailSettings({ senderEmail, recipients, templateId }: E
       ? 'Please select at least one recipient.'
       : ''
   const templateError = templateId ? '' : 'Please select a template.'
-  const isIncomplete = Boolean(senderEmailError || recipientSelectionError || templateError)
+  const isIncomplete = Boolean(recipientSelectionError || templateError)
 
   return {
     submittedRecipients,
@@ -88,7 +71,6 @@ export function validateEmailSettings({ senderEmail, recipients, templateId }: E
     invalidRecipients,
     recipientsHaveError,
     hasValidationError,
-    senderEmailError,
     recipientSelectionError,
     templateError,
     isIncomplete,

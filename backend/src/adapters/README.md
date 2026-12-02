@@ -9,7 +9,7 @@ Adapter selection is driven by environment variables:
 
 | Variable                            | Default      | Description                                           |
 | ----------------------------------- | ------------ | ----------------------------------------------------- |
-| `EMAIL_ADAPTER`                     | `nodemailer` | Email adapter name (see registry)                     |
+| `DELIVERY_EMAIL_ADAPTER`            | `aws`        | Email adapter name (see registry)                     |
 | `SMS_ADAPTER`                       | `twilio`     | SMS adapter name                                      |
 | `GC_NOTIFY_DEFAULT_TEMPLATE_ENGINE` | `handlebars` | Default template engine when template has no `engine` |
 
@@ -61,6 +61,7 @@ export class MyService {
 
 | Name         | Type  | Description                                       |
 | ------------ | ----- | ------------------------------------------------- |
+| `aws`        | Email | Amazon SES (`sesv2`), key read from `AWS_EMAIL_CREDENTIALS_DIR` |
 | `ches`       | Email | CHES (Common Hosted Email Service) REST API       |
 | `nodemailer` | Email | SMTP via Nodemailer (e.g. Mailpit for local dev)  |
 | `twilio`     | SMS   | Twilio API (logs only when credentials are unset) |

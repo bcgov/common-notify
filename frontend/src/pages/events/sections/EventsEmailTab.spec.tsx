@@ -107,7 +107,7 @@ type RenderOptions = {
   values?: EmailSettingsValues
   isConfigured?: boolean
   isDisabled?: boolean
-  defaultSenderEmail?: string | null
+  senderEmail?: string | null
   approvedLogos?: ApprovedEmailLogo[]
   tenantEmailLogoId?: string | null
   tenantName?: string | null
@@ -120,6 +120,7 @@ function renderTab({
   values = unconfigured,
   isConfigured = false,
   isDisabled = false,
+  senderEmail = 'notify_noreply@gov.bc.ca',
   onSave = vi.fn<(values: EmailSettingsValues) => Promise<void>>().mockResolvedValue(undefined),
   onDeactivate = vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   ...rest
@@ -131,6 +132,7 @@ function renderTab({
       onDeactivate={onDeactivate}
       isConfigured={isConfigured}
       isDisabled={isDisabled}
+      senderEmail={senderEmail}
       {...rest}
     />,
   )
@@ -141,6 +143,12 @@ const activateSwitch = () => screen.getByRole('switch', { name: 'Activate channe
 const senderField = () => screen.getByRole('textbox', { name: /Sender email address/ })
 const templateSelect = () => screen.getByRole('button', { name: /Template \(required\)/ })
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
+
+/** An edit that changes nothing a test checks: the header goes to Custom and back. */
+async function makeAnEdit() {
+  await userEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+  await userEvent.click(screen.getByRole('radio', { name: 'Use tenant default' }))
+}
 
 async function chooseTemplate(name = 'Permit renewal') {
   await userEvent.click(await screen.findByRole('button', { name: /Template \(required\)/ }))
@@ -178,7 +186,7 @@ describe('EventsEmailTab', () => {
       await userEvent.click(activateSwitch())
 
       expect(activateSwitch()).toBeChecked()
-      expect(senderField()).toBeEnabled()
+      expect(senderField()).toBeInTheDocument()
       // Switching on is itself an unsaved change, so it can be applied straight away.
       expect(saveButton()).toBeEnabled()
     })
@@ -202,8 +210,8 @@ describe('EventsEmailTab', () => {
       })
 
       expect(activateSwitch()).not.toBeChecked()
-      expect(senderField()).toHaveValue('permits@gov.bc.ca')
-      expect(senderField()).toBeDisabled()
+      expect(senderField()).toHaveValue('notify_noreply@gov.bc.ca')
+      expect(senderField()).toHaveAttribute('readonly')
       expect(screen.getByRole('checkbox', { name: 'Additional recipient(s)' })).toBeDisabled()
     })
 
@@ -223,111 +231,41 @@ describe('EventsEmailTab', () => {
   })
 
   describe('the sender email address', () => {
-    it("starts on the tenant's default when the event has none", () => {
-      renderTab({ defaultSenderEmail: 'notify_noreply' })
-
-      expect(activateSwitch()).not.toBeChecked()
-      renderTab({ values: { ...unconfigured, active: true }, defaultSenderEmail: 'notify_noreply' })
-
-      expect(screen.getAllByRole('textbox', { name: /Sender email address/ })[0]).toHaveValue(
-        'notify_noreply@gov.bc.ca',
-      )
-    })
-
-    it('backfills the tenant default when tenant settings arrive after the tab has mounted', async () => {
-      const { rerender } = renderTab({ values: { ...unconfigured, active: true } })
-
-      expect(senderField()).toHaveValue('')
-
-      rerender(
-        <EventsEmailTab
-          values={{ ...unconfigured, active: true }}
-          onSave={vi.fn()}
-          onDeactivate={vi.fn()}
-          isConfigured={false}
-          defaultSenderEmail="notify_noreply"
-        />,
-      )
-
-      await waitFor(() => expect(senderField()).toHaveValue('notify_noreply@gov.bc.ca'))
-    })
-
-    it('does not write the tenant default over an address the user cleared', async () => {
-      const { rerender } = renderTab({
-        values: { ...unconfigured, active: true },
-        defaultSenderEmail: 'notify_noreply',
-      })
-
-      await userEvent.clear(senderField())
-
-      rerender(
-        <EventsEmailTab
-          values={{ ...unconfigured, active: true }}
-          onSave={vi.fn()}
-          onDeactivate={vi.fn()}
-          isConfigured={false}
-          defaultSenderEmail="notify_noreply"
-        />,
-      )
-
-      expect(senderField()).toHaveValue('')
-    })
-
-    it('rejects an address that is not an email address at all', async () => {
-      const { onSave } = renderTab({ values: savedAndActive, isConfigured: true })
-
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'not-an-email')
-      await userEvent.click(saveButton())
-
-      expect(await screen.findByText('Enter a valid sender email address.')).toBeInTheDocument()
-      expect(onSave).not.toHaveBeenCalled()
-    })
-
-    it('rejects a valid address outside @gov.bc.ca', async () => {
-      const { onSave } = renderTab({ values: savedAndActive, isConfigured: true })
-
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'permits@example.com')
-      await userEvent.click(saveButton())
-
-      expect(
-        await screen.findByText('The sender email address must be an @gov.bc.ca address.'),
-      ).toBeInTheDocument()
-      expect(onSave).not.toHaveBeenCalled()
-    }, 15000)
-
-    it('rejects an empty address on an active channel', async () => {
-      const { onSave } = renderTab({ values: savedAndActive, isConfigured: true })
-
-      await userEvent.clear(senderField())
-      await userEvent.click(saveButton())
-
-      expect(await screen.findByText('Sender email address cannot be empty.')).toBeInTheDocument()
-      expect(onSave).not.toHaveBeenCalled()
-    })
-
-    it('says nothing about the address until a save has been attempted', async () => {
+    it("shows the service-wide sender, read-only, rather than the event's own", () => {
       renderTab({ values: savedAndActive, isConfigured: true })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'permits@example.com')
-
+      expect(senderField()).toHaveValue('notify_noreply@gov.bc.ca')
+      expect(senderField()).toHaveAttribute('readonly')
       expect(
-        screen.queryByText('The sender email address must be an @gov.bc.ca address.'),
-      ).not.toBeInTheDocument()
+        screen.getByText('Set by BC Notify for all tenants. It cannot be changed.'),
+      ).toBeInTheDocument()
     })
 
-    it('accepts a @gov.bc.ca address', async () => {
+    it("keeps the event's saved sender, which stands in as its reply-to", async () => {
       const { onSave } = renderTab({ values: savedAndActive, isConfigured: true })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await waitFor(() =>
         expect(onSave).toHaveBeenCalledWith(
-          expect.objectContaining({ senderEmail: 'renewals@gov.bc.ca' }),
+          expect.objectContaining({ senderEmail: 'permits@gov.bc.ca' }),
+        ),
+      )
+    })
+
+    it('activates without a sender of its own', async () => {
+      const { onSave } = renderTab({
+        values: { ...savedAndActive, active: false, senderEmail: '' },
+        isConfigured: true,
+      })
+
+      await userEvent.click(activateSwitch())
+      await userEvent.click(saveButton())
+
+      await waitFor(() =>
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({ active: true, senderEmail: '' }),
         ),
       )
     })
@@ -358,8 +296,7 @@ describe('EventsEmailTab', () => {
         isConfigured: true,
       })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       expect(await screen.findByText('Please select at least one recipient.')).toBeInTheDocument()
@@ -446,8 +383,7 @@ describe('EventsEmailTab', () => {
         cstarGroups: groups,
       })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await waitFor(() =>
@@ -465,8 +401,7 @@ describe('EventsEmailTab', () => {
         cstarGroups: groups,
       })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       expect(await screen.findByText('Please select at least one recipient.')).toBeInTheDocument()
@@ -498,8 +433,7 @@ describe('EventsEmailTab', () => {
         isConfigured: true,
       })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       expect(await screen.findByText('Please select a template.')).toBeInTheDocument()
@@ -654,8 +588,7 @@ describe('EventsEmailTab', () => {
         tenantName: 'Ministry of Testing',
       })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await waitFor(() =>
@@ -671,7 +604,6 @@ describe('EventsEmailTab', () => {
       const { onSave } = renderTab({ values: { ...unconfigured, active: false } })
 
       await userEvent.click(activateSwitch())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
       await userEvent.click(screen.getByRole('checkbox', { name: 'Additional recipient(s)' }))
       await userEvent.click(screen.getByRole('checkbox', { name: 'To' }))
       await userEvent.type(
@@ -684,7 +616,7 @@ describe('EventsEmailTab', () => {
       await waitFor(() =>
         expect(onSave).toHaveBeenCalledWith({
           active: true,
-          senderEmail: 'renewals@gov.bc.ca',
+          senderEmail: '',
           templateId: 'template-1',
           to: ['alice@gov.bc.ca'],
           cc: [],
@@ -727,9 +659,12 @@ describe('EventsEmailTab', () => {
     })
 
     it('reports an incomplete form instead of saving it', async () => {
-      const { onSave } = renderTab({ values: savedAndActive, isConfigured: true })
+      const { onSave } = renderTab({
+        values: { ...savedAndActive, templateId: null },
+        isConfigured: true,
+      })
 
-      await userEvent.clear(senderField())
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await waitFor(() =>
@@ -745,8 +680,7 @@ describe('EventsEmailTab', () => {
       const onSave = vi.fn().mockRejectedValue(new Error('Template belongs to another tenant'))
       renderTab({ values: savedAndActive, isConfigured: true, onSave })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await waitFor(() =>
@@ -754,7 +688,7 @@ describe('EventsEmailTab', () => {
           'Unable to save settings: Template belongs to another tenant',
         ),
       )
-      expect(senderField()).toHaveValue('renewals@gov.bc.ca')
+      expect(screen.getByRole('row', { name: 'alice@gov.bc.ca' })).toBeInTheDocument()
     })
 
     it('reports it is saving while the save is in flight', async () => {
@@ -767,8 +701,7 @@ describe('EventsEmailTab', () => {
       )
       renderTab({ values: savedAndActive, isConfigured: true, onSave })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       const savingButton = await screen.findByRole('button', { name: 'Saving…' })
@@ -791,7 +724,7 @@ describe('EventsEmailTab', () => {
     it('blocks a navigation once a setting has been changed', async () => {
       renderTab({ values: savedAndActive, isConfigured: true })
 
-      await userEvent.type(senderField(), 'x')
+      await makeAnEdit()
 
       expect(blockerOptions?.shouldBlockFn()).toBe(true)
       expect(blockerOptions?.enableBeforeUnload()).toBe(true)
@@ -815,8 +748,7 @@ describe('EventsEmailTab', () => {
       )
       renderTab({ values: savedAndActive, isConfigured: true, onSave })
 
-      await userEvent.clear(senderField())
-      await userEvent.type(senderField(), 'renewals@gov.bc.ca')
+      await makeAnEdit()
       await userEvent.click(saveButton())
 
       await screen.findByRole('button', { name: 'Saving…' })
@@ -895,7 +827,7 @@ describe('EventsEmailTab', () => {
       expect(activateSwitch()).not.toBeChecked()
       expect(showSuccessToast).toHaveBeenCalledWith(expect.stringContaining('Email channel'))
       // The settings stay on screen, disabled, rather than disappearing.
-      expect(senderField()).toBeDisabled()
+      expect(templateSelect()).toBeDisabled()
     })
 
     it('puts the switch back when the deactivation cannot be saved', async () => {
@@ -917,7 +849,6 @@ describe('EventsEmailTab', () => {
       renderTab({ values: savedAndActive, isConfigured: true, isDisabled: true })
 
       expect(activateSwitch()).toBeDisabled()
-      expect(senderField()).toBeDisabled()
       expect(templateSelect()).toBeDisabled()
       expect(saveButton()).toBeDisabled()
     })
@@ -940,7 +871,6 @@ describe('EventsEmailTab', () => {
       renderTab({ values: savedAndActive, isConfigured: true })
 
       expect(activateSwitch()).toBeEnabled()
-      expect(senderField()).toBeEnabled()
       expect(templateSelect()).toBeEnabled()
     })
   })

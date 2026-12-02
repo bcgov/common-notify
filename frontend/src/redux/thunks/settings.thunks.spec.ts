@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getSettings } from '@/api/settings.api'
+import { getSenderEmail, getSettings } from '@/api/settings.api'
 import { getTenantUsage, type TenantUsageResponse } from '@/api/usage.api'
 import tenantSettings from '../slices/tenantSettings.slice'
 import usageReducer from '../slices/usage.slice'
@@ -9,7 +9,7 @@ import type { AppDispatch } from '../store'
 import { issueApiKey } from './apiKeys.thunks'
 import { issueApiKey as issueApiKeyApi } from '@/api/apiKeys.api'
 
-vi.mock('@/api/settings.api', () => ({ getSettings: vi.fn() }))
+vi.mock('@/api/settings.api', () => ({ getSettings: vi.fn(), getSenderEmail: vi.fn() }))
 vi.mock('@/api/usage.api', () => ({ getTenantUsage: vi.fn() }))
 vi.mock('@/api/apiKeys.api', () => ({ issueApiKey: vi.fn() }))
 
@@ -49,6 +49,13 @@ describe('fetchSettings rate limit', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(getSettings).mockResolvedValue(null)
+    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@gov.bc.ca')
+  })
+
+  it('stores the service-wide sender alongside the settings', async () => {
+    const store = setupStore(usage([750]))
+    await store.dispatch(fetchSettings()).unwrap()
+    expect(store.getState().tenantSettings.senderEmail).toBe('notify_noreply@gov.bc.ca')
   })
 
   it('refreshes the displayed limit after generating a key without resetting settings', async () => {

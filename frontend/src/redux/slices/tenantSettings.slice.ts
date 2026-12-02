@@ -7,10 +7,11 @@ import { selectTenant } from './tenant.slice'
 /** Used until a settings row exists for the tenant. */
 export const defaultTenantSettings: TenantSettingsValues = {
   alertEmail: null,
-  defaultSenderEmail: null,
 }
 
 interface TenantSettingsState extends TenantSettingsValues {
+  /** The address every email is sent from; null until settings load. Not editable by tenants. */
+  senderEmail: string | null
   rateLimitPerMinute: { EMAIL: number | null; SMS: number | null } | undefined
   /** True while a tenant-tab PATCH is in flight. Loading is owned by Settings.tsx. */
   saving: boolean
@@ -20,6 +21,7 @@ interface TenantSettingsState extends TenantSettingsValues {
 
 const initialState: TenantSettingsState = {
   ...defaultTenantSettings,
+  senderEmail: null,
   rateLimitPerMinute: undefined,
   saving: false,
 }
@@ -37,14 +39,12 @@ export const tenantSettingsSlice = createSlice({
       .addCase(fetchSettings.pending, (state) => {
         state.rateLimitPerMinute = undefined
         state.alertEmail = defaultTenantSettings.alertEmail
-        state.defaultSenderEmail = defaultTenantSettings.defaultSenderEmail
         state.error = undefined
       })
       .addCase(fetchSettings.fulfilled, (state, action) => {
         state.rateLimitPerMinute = action.payload?.rateLimitPerMinute ?? { EMAIL: null, SMS: null }
         state.alertEmail = action.payload?.alertEmail ?? defaultTenantSettings.alertEmail
-        state.defaultSenderEmail =
-          action.payload?.defaultSenderEmail ?? defaultTenantSettings.defaultSenderEmail
+        state.senderEmail = action.payload?.senderEmail ?? null
       })
       .addCase(fetchTenantUsage.fulfilled, (state, action) => {
         state.rateLimitPerMinute = {
@@ -62,7 +62,6 @@ export const tenantSettingsSlice = createSlice({
       })
       .addCase(updateTenantSettings.fulfilled, (state, action) => {
         state.alertEmail = action.payload.alertEmail
-        state.defaultSenderEmail = action.payload.defaultSenderEmail
         state.saving = false
       })
       .addCase(updateTenantSettings.rejected, (state, action) => {

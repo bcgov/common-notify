@@ -1,4 +1,4 @@
-import { AdaptersModule } from '../../src/adapters/adapters.module'
+import { AdaptersModule, resolveEmailAdapter } from '../../src/adapters/adapters.module'
 import {
   EMAIL_ADAPTER,
   EMAIL_ADAPTER_MAP,
@@ -9,6 +9,8 @@ import {
 import { ChesEmailTransport } from '../../src/adapters/implementations/delivery/email/ches/ches-email.adapter'
 import { NodemailerEmailTransport } from '../../src/adapters/implementations/delivery/email/nodemailer/nodemailer-email.adapter'
 import { LogEmailTransport } from '../../src/adapters/implementations/delivery/email/log/log-email.adapter'
+import { AwsEmailTransport } from '../../src/adapters/implementations/delivery/email/aws/aws-email.adapter'
+import { EmailCircuitBreaker } from '../../src/adapters/implementations/delivery/email/email-circuit-breaker'
 import { TwilioSmsTransport } from '../../src/adapters/implementations/delivery/sms/twilio/twilio-sms.adapter'
 import { AcsSmsTransport } from '../../src/adapters/implementations/delivery/sms/acs/acs-sms.adapter'
 import { AwsSmsTransport } from '../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
@@ -20,8 +22,9 @@ describe('AdaptersModule', () => {
 
     expect(dynamic.module).toBe(AdaptersModule)
     expect(dynamic.global).toBe(true)
-    expect(dynamic.providers).toHaveLength(13)
+    expect(dynamic.providers).toHaveLength(15)
     expect(dynamic.providers).toContain(SmsCircuitBreaker)
+    expect(dynamic.providers).toContain(EmailCircuitBreaker)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER)
     expect(dynamic.exports).toContain(SMS_ADAPTER)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER_MAP)
@@ -34,8 +37,9 @@ describe('AdaptersModule', () => {
     expect(providerProvides).toContain(EMAIL_ADAPTER_MAP)
     expect(providerProvides).toContain(SMS_ADAPTER_MAP)
 
-    // First 6 providers are adapter classes (Ches, Nodemailer, Log email + SMS adapters)
-    const adapterProviders = (dynamic.providers ?? []).slice(0, 6)
+    // First 7 providers are adapter classes (Ches, Nodemailer, Log, AWS email + SMS adapters)
+    const adapterProviders = (dynamic.providers ?? []).slice(0, 7)
+    expect(adapterProviders).toContain(AwsEmailTransport)
     expect(adapterProviders).toContain(ChesEmailTransport)
     expect(adapterProviders).toContain(NodemailerEmailTransport)
     expect(adapterProviders).toContain(LogEmailTransport)
@@ -69,5 +73,53 @@ describe('AdaptersModule', () => {
     const adapter = provider.useFactory({ acs, aws }, { get: () => undefined }, breaker)
 
     expect(adapter).toBe(aws)
+  })
+
+  describe('resolveEmailAdapter', () => {
+    const transports = () => ({
+      ches: { name: 'ches', send: vi.fn() },
+      aws: { name: 'aws', send: vi.fn() },
+      nodemailer: { name: 'nodemailer', send: vi.fn() },
+    })
+    const wrapping = () => {
+      const wrapped = { name: 'wrapped', send: vi.fn() }
+      return { wrapped, breaker: { wrap: vi.fn(() => wrapped) } as unknown as EmailCircuitBreaker }
+    }
+
+    it('sends through AWS behind the email circuit breaker when no provider is configured', () => {
+      const map = transports()
+      const { wrapped, breaker } = wrapping()
+
+      expect(resolveEmailAdapter(undefined, map, breaker)).toBe(wrapped)
+      expect(breaker.wrap).toHaveBeenCalledWith(map.aws)
+    })
+
+    it('returns CHES unwrapped, since it runs its own breaker', () => {
+      const map = transports()
+      const { breaker } = wrapping()
+
+      expect(resolveEmailAdapter('ches', map, breaker)).toBe(map.ches)
+      expect(breaker.wrap).not.toHaveBeenCalled()
+    })
+
+    it('wraps any other configured provider', () => {
+      const map = transports()
+      const { breaker } = wrapping()
+
+      resolveEmailAdapter('nodemailer', map, breaker)
+
+      expect(breaker.wrap).toHaveBeenCalledWith(map.nodemailer)
+    })
+
+    it('falls back to AWS for an unknown or passthrough key', () => {
+      const map = transports()
+      const { breaker } = wrapping()
+
+      resolveEmailAdapter('nope', map, breaker)
+      resolveEmailAdapter('ches:passthrough', map, breaker)
+
+      expect(breaker.wrap).toHaveBeenNthCalledWith(1, map.aws)
+      expect(breaker.wrap).toHaveBeenNthCalledWith(2, map.aws)
+    })
   })
 })
