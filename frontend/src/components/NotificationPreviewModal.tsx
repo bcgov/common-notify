@@ -1,17 +1,21 @@
 import type { FC, ReactNode } from 'react'
 import {
+  Button,
   Dialog,
   Modal,
+  NumberField,
   ProgressCircle,
   SvgChevronLeftIcon,
   SvgChevronRightIcon,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
 } from '@bcgov/design-system-react-components'
+import { EMPTY_LIST_VALUE } from '@/utils/templatePreviewValues'
 import '@/scss/components/notification-preview.scss'
 
-export type PreviewVariableType = 'text' | 'boolean'
+export type PreviewVariableType = 'text' | 'boolean' | 'list'
 
 export interface PreviewVariable {
   name: string
@@ -19,6 +23,10 @@ export interface PreviewVariable {
   type: PreviewVariableType
   /** A text field that may be left blank. */
   isOptional?: boolean
+  /** Offers a List switch beside the label, turning the field into a list of items. */
+  canBeList?: boolean
+  /** The List switch is on. */
+  isList?: boolean
   /** Marks the field invalid; only meaningful when the list is editable. */
   isInvalid?: boolean
   errorMessage?: string
@@ -46,6 +54,8 @@ interface NotificationPreviewModalProps {
   /** When false the values are shown as read-only - they came from somewhere else, e.g. a CSV row. */
   isEditable?: boolean
   onVariableChange?: (name: string, value: string) => void
+  /** A field's List switch changed. Only fields with `canBeList` have one. */
+  onListModeChange?: (name: string, isList: boolean) => void
   /** Control under the variable list, such as "Apply to Preview". */
   variablesFooter?: ReactNode
   stepper?: PreviewStepper
@@ -130,12 +140,120 @@ const RenderedOutput: FC<{
   return <pre className="notification-preview__text">{bodyText}</pre>
 }
 
-/** One preview value: a True/False pair for a boolean, a text field for anything else. */
-const VariableField: FC<{
+/** A field's name, styled as the design system labels its own fields. */
+const FieldName: FC<{ name: string; isRequired?: boolean }> = ({ name, isRequired }) => (
+  <span className="notification-preview__field-label">
+    {name}
+    {isRequired && <span className="notification-preview__field-required">(required)</span>}
+  </span>
+)
+
+/** A list's items, one per line of its value. A blank value is a single blank item. */
+function listItems(value: string): string[] {
+  return value.split('\n')
+}
+
+/** The most inputs the count can ask for, so a typed 999 does not build 999 inputs. */
+const MAX_LIST_ITEMS = 50
+
+/**
+ * A list: a count stepper, then one numbered input per item, each with a Delete. The value stays
+ * one item per line, so saved preview data is still a string; a blank input is kept as a blank
+ * line, which is dropped when the list is sent.
+ */
+const ListInput: FC<{
   variable: PreviewVariable
+  /** Labels the count with the name; absent when the name is already shown beside a List switch. */
+  showName?: boolean
   isEditable?: boolean
   onVariableChange?: (name: string, value: string) => void
-}> = ({ variable, isEditable, onVariableChange }) => {
+}> = ({ variable, showName, isEditable, onVariableChange }) => {
+  const items = listItems(variable.value)
+  const change = (next: string[]) => onVariableChange?.(variable.name, next.join('\n'))
+  // A larger count adds blank items and a smaller one drops items from the end.
+  const resize = (count: number) => {
+    if (Number.isNaN(count)) return
+    const size = Math.min(MAX_LIST_ITEMS, Math.max(1, Math.floor(count)))
+    change(Array.from({ length: size }, (_, i) => items[i] ?? ''))
+  }
+
+  return (
+    <fieldset className="notification-preview__list" aria-label={variable.name}>
+      <div className="notification-preview__list-count">
+        <NumberField
+          size="small"
+          label={showName ? variable.name : undefined}
+          aria-label={showName ? undefined : `${variable.name} item count`}
+          isRequired={showName && isEditable}
+          value={items.length}
+          minValue={1}
+          maxValue={MAX_LIST_ITEMS}
+          isReadOnly={!isEditable}
+          onChange={resize}
+        />
+      </div>
+      <ol className="notification-preview__list-items">
+        {items.map((item, index) => (
+          // Items have no identity of their own; the inputs are controlled, so keying by position
+          // still shows the right values after a middle item is deleted.
+          <li key={index} className="notification-preview__list-item">
+            <span className="notification-preview__list-number" aria-hidden="true">
+              {index + 1})
+            </span>
+            <div className="notification-preview__field-text">
+              <TextField
+                aria-label={`${variable.name} item ${index + 1}`}
+                value={item}
+                onChange={(value) => change(items.map((old, i) => (i === index ? value : old)))}
+                isReadOnly={!isEditable}
+                isInvalid={variable.isInvalid}
+              />
+            </div>
+            {isEditable && (
+              <span className="notification-preview__list-delete">
+                <Button
+                  type="button"
+                  variant="link"
+                  size="small"
+                  danger
+                  aria-label={`Delete ${variable.name} item ${index + 1}`}
+                  // One input is always shown, matching the count's minimum.
+                  isDisabled={items.length <= 1}
+                  onPress={() => change(items.filter((_, i) => i !== index))}
+                >
+                  Delete
+                </Button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {variable.isInvalid && variable.errorMessage && (
+        <p className="notification-preview__field-error">{variable.errorMessage}</p>
+      )}
+    </fieldset>
+  )
+}
+
+/** One preview value: a list of items, a True/False pair, or a text field. */
+const VariableInput: FC<{
+  variable: PreviewVariable
+  /** Visible label; absent when the name is already shown beside a List switch. */
+  label?: string
+  isEditable?: boolean
+  onVariableChange?: (name: string, value: string) => void
+}> = ({ variable, label, isEditable, onVariableChange }) => {
+  if (variable.type === 'list' || variable.isList) {
+    return (
+      <ListInput
+        variable={variable}
+        showName={!!label}
+        isEditable={isEditable}
+        onVariableChange={onVariableChange}
+      />
+    )
+  }
+
   if (variable.type === 'boolean') {
     // A True/False pair rather than a switch: the value is one of two named states the template
     // branches on, and it reads the same whether the field is editable here or fixed by a
@@ -143,7 +261,7 @@ const VariableField: FC<{
     return (
       <div className="notification-preview__field-toggle">
         <ToggleButtonGroup
-          label={variable.name}
+          label={label}
           aria-label={variable.name}
           size="small"
           selectionMode="single"
@@ -173,13 +291,68 @@ const VariableField: FC<{
   return (
     <div className="notification-preview__field-text">
       <TextField
-        label={variable.name}
+        label={label}
+        aria-label={label ? undefined : variable.name}
         value={variable.value}
         onChange={(value) => onVariableChange?.(variable.name, value)}
         isReadOnly={!isEditable}
         isRequired={isEditable && !variable.isOptional}
         isInvalid={variable.isInvalid}
         errorMessage={variable.errorMessage}
+      />
+    </div>
+  )
+}
+
+/**
+ * A preview value, with a List switch beside its name when it can also be a list. The switch
+ * decides the type; nothing is inferred from what is typed.
+ */
+const VariableField: FC<{
+  variable: PreviewVariable
+  isEditable?: boolean
+  onVariableChange?: (name: string, value: string) => void
+  onListModeChange?: (name: string, isList: boolean) => void
+}> = ({ variable, isEditable, onVariableChange, onListModeChange }) => {
+  if (!variable.canBeList) {
+    return (
+      <VariableInput
+        variable={variable}
+        label={variable.name}
+        isEditable={isEditable}
+        onVariableChange={onVariableChange}
+      />
+    )
+  }
+
+  const isList = !!variable.isList
+  return (
+    <div className="notification-preview__field">
+      <div className="notification-preview__field-mode">
+        <FieldName
+          name={variable.name}
+          isRequired={isEditable && (isList || (variable.type === 'text' && !variable.isOptional))}
+        />
+        <Switch
+          aria-label={`${variable.name} is a list`}
+          isSelected={isList}
+          isDisabled={!isEditable}
+          onChange={(selected) => {
+            onListModeChange?.(variable.name, selected)
+            // A True/False value means nothing as a list item, nor list items as a toggle, so the
+            // field starts over. Text carries across: a single line is a one-item list.
+            if (variable.type === 'boolean') {
+              onVariableChange?.(variable.name, selected ? EMPTY_LIST_VALUE : 'true')
+            }
+          }}
+        >
+          List
+        </Switch>
+      </div>
+      <VariableInput
+        variable={variable}
+        isEditable={isEditable}
+        onVariableChange={onVariableChange}
       />
     </div>
   )
@@ -194,6 +367,7 @@ const NotificationPreviewModal: FC<NotificationPreviewModalProps> = ({
   variablesHeading = 'Preview data',
   isEditable = false,
   onVariableChange,
+  onListModeChange,
   variablesFooter,
   stepper,
   from,
@@ -279,6 +453,7 @@ const NotificationPreviewModal: FC<NotificationPreviewModalProps> = ({
                       variable={variable}
                       isEditable={isEditable}
                       onVariableChange={onVariableChange}
+                      onListModeChange={onListModeChange}
                     />
                   ))}
                 </div>

@@ -11,7 +11,11 @@ import EmailBodyFrame from '@/components/EmailBodyFrame'
 import EmailHeader from '@/components/EmailHeader'
 import NotificationPreviewModal from '@/components/NotificationPreviewModal'
 import { detectVariables } from '@/utils/templateVariables'
-import { initializePreviewValues, previewRenderParams } from '@/utils/templatePreviewValues'
+import {
+  initializePreviewValues,
+  previewRenderParams,
+  withListMode,
+} from '@/utils/templatePreviewValues'
 import { useCstarRoles } from '@/hooks/useCstarRoles'
 import { useAppSelector } from '@/redux/hooks'
 
@@ -50,6 +54,8 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
   const session = useRef(0)
   const applying = useRef(false)
   const [values, setValues] = useState<Record<string, string>>({})
+  // Fields switched to List. Not saved: every visit starts each field on its own type.
+  const [listNames, setListNames] = useState<ReadonlySet<string>>(new Set())
   const [isNoticeVisible, setNoticeVisible] = useState(true)
   const [subject, setSubject] = useState('')
   const [bodyHtml, setBodyHtml] = useState<string | undefined>()
@@ -68,11 +74,11 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
   )
 
   const runPreview = useCallback(
-    async (vals: Record<string, string>, persist = false) => {
+    async (vals: Record<string, string>, lists: ReadonlySet<string>, persist = false) => {
       if (applying.current) return
       applying.current = true
       const currentSession = session.current
-      const params = previewRenderParams(variables, vals)
+      const params = previewRenderParams(variables, vals, lists)
 
       setLoading(true)
       setError(null)
@@ -113,6 +119,7 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
     setSavingValues(false)
     if (!isOpen) return
     setValues({})
+    setListNames(new Set())
     setSubject('')
     setBodyHtml(undefined)
     setBodyText('')
@@ -127,7 +134,7 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
         if (session.current !== currentSession) return
         const initial = initializePreviewValues(variables, saved.params)
         setValues(initial)
-        void runPreview(initial)
+        void runPreview(initial, new Set())
       } catch (err) {
         if (session.current === currentSession) {
           setLoadError(err instanceof Error ? err.message : 'Failed to load preview values')
@@ -185,15 +192,18 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
         value: values[variable.name] ?? '',
         type: variable.type,
         isOptional: variable.isOptional,
+        canBeList: variable.canBeList,
+        isList: listNames.has(variable.name),
       }))}
       variablesIntro="Provide values for all variables in your template."
       isEditable={!loadingValues && !loading && !loadError}
       onVariableChange={(name, value) => setValues((prev) => ({ ...prev, [name]: value }))}
+      onListModeChange={(name, isList) => setListNames((prev) => withListMode(prev, name, isList))}
       variablesFooter={
         <Button
           type="button"
           variant="secondary"
-          onPress={() => void runPreview(values, true)}
+          onPress={() => void runPreview(values, listNames, true)}
           isDisabled={loading || loadingValues || !!loadError}
         >
           {loading ? 'Applying...' : 'Apply to Preview'}

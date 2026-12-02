@@ -9,6 +9,7 @@ import {
   initializePreviewValues,
   isMissingPreviewValue,
   previewRenderParams,
+  withListMode,
 } from '@/utils/templatePreviewValues'
 import EventsSmsEstimate from './EventsSmsEstimate'
 
@@ -36,6 +37,8 @@ export default function EventsSmsPreviewModal({
   const [values, setValues] = useState<Record<string, string>>(() =>
     initializePreviewValues(variables, initialValues),
   )
+  // Fields switched to List. Not saved: every visit starts each field on its own type.
+  const [listNames, setListNames] = useState<ReadonlySet<string>>(new Set())
   const [result, setResult] = useState<{ body: string; error: string | null; loading: boolean }>({
     body: '',
     error: null,
@@ -47,7 +50,7 @@ export default function EventsSmsPreviewModal({
   useEffect(() => {
     let current = true
     const timer = window.setTimeout(() => {
-      previewTemplate(template.id, previewRenderParams(variables, values))
+      previewTemplate(template.id, previewRenderParams(variables, values, listNames))
         .then((response) => {
           if (current) setResult({ body: response.body, error: null, loading: false })
         })
@@ -65,9 +68,9 @@ export default function EventsSmsPreviewModal({
       current = false
       window.clearTimeout(timer)
     }
-  }, [template.id, variables, values])
+  }, [template.id, variables, values, listNames])
 
-  const missing = (variable: DetectedVariable) => isMissingPreviewValue(variable, values)
+  const missing = (variable: DetectedVariable) => isMissingPreviewValue(variable, values, listNames)
   return (
     <NotificationPreviewModal
       isOpen
@@ -104,6 +107,8 @@ export default function EventsSmsPreviewModal({
         name: variable.name,
         type: variable.type,
         isOptional: variable.isOptional,
+        canBeList: variable.canBeList,
+        isList: listNames.has(variable.name),
         value: values[variable.name] ?? '',
         isInvalid: attempted && missing(variable),
         errorMessage: 'Enter a value.',
@@ -112,6 +117,10 @@ export default function EventsSmsPreviewModal({
       onVariableChange={(name, value) => {
         setResult((previous) => ({ ...previous, loading: true, error: null }))
         setValues((previous) => ({ ...previous, [name]: value }))
+      }}
+      onListModeChange={(name, isList) => {
+        setResult((previous) => ({ ...previous, loading: true, error: null }))
+        setListNames((previous) => withListMode(previous, name, isList))
       }}
       from={senderPhoneNumber ?? 'Not assigned'}
       to={to.join(', ')}

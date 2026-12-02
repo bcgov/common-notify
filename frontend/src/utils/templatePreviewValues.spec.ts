@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   initializePreviewValues,
   isMissingPreviewValue,
+  parseListValue,
   previewRenderParams,
+  withListMode,
 } from './templatePreviewValues'
 import type { DetectedVariable } from './templateVariables'
 
@@ -82,6 +84,64 @@ describe('template preview values', () => {
       false,
     )
     expect(isMissingPreviewValue({ name: 'approved', type: 'boolean' }, values)).toBe(false)
+  })
+
+  it('starts a list with two blank items, so it shows two inputs', () => {
+    expect(
+      initializePreviewValues(
+        [
+          { name: 'items', type: 'list' },
+          { name: 'saved', type: 'list' },
+        ],
+        { saved: 'a' },
+      ),
+    ).toEqual({ items: '\n', saved: 'a' })
+  })
+
+  it('reads one list item per line, dropping blank lines', () => {
+    expect(parseListValue(' a \r\n\n b\n  \n')).toEqual(['a', 'b'])
+    expect(parseListValue('')).toEqual([])
+  })
+
+  it('sends a looped field, or one switched to List, as an array', () => {
+    const fields: DetectedVariable[] = [
+      { name: 'items', type: 'list' },
+      { name: 'people', type: 'boolean', canBeList: true },
+      { name: 'flag', type: 'boolean', canBeList: true },
+      { name: 'order.tags', type: 'text', canBeList: true },
+      { name: 'empty', type: 'list' },
+    ]
+    const values = {
+      items: 'a\nb',
+      people: 'Ann\nBo',
+      flag: 'true',
+      'order.tags': 'x',
+      empty: '',
+    }
+    expect(previewRenderParams(fields, values, new Set(['people', 'order.tags']))).toEqual({
+      items: ['a', 'b'],
+      people: ['Ann', 'Bo'],
+      flag: 'true',
+      order: { tags: ['x'] },
+      empty: [],
+    })
+  })
+
+  it('treats a list with no items as missing, whether looped or switched to List', () => {
+    const values = { items: '\n ', people: '', filled: 'a' }
+    expect(isMissingPreviewValue({ name: 'items', type: 'list' }, values)).toBe(true)
+    expect(isMissingPreviewValue({ name: 'filled', type: 'list' }, values)).toBe(false)
+    const people: DetectedVariable = { name: 'people', type: 'boolean', canBeList: true }
+    expect(isMissingPreviewValue(people, values)).toBe(false)
+    expect(isMissingPreviewValue(people, values, new Set(['people']))).toBe(true)
+  })
+
+  it('switches a field into and out of List mode without changing the original set', () => {
+    const none: ReadonlySet<string> = new Set()
+    const on = withListMode(none, 'items', true)
+    expect([...on]).toEqual(['items'])
+    expect([...withListMode(on, 'items', false)]).toEqual([])
+    expect(none.size).toBe(0)
   })
 
   it('treats prototype property names as ordinary placeholders', () => {

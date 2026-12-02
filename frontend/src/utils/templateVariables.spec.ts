@@ -11,7 +11,7 @@ describe('detectVariables', () => {
         TemplateEngine.LEGACY_GC_NOTIFY,
       ),
     ).toEqual([
-      { name: 'name', type: 'text', isOptional: true },
+      { name: 'name', type: 'text', isOptional: true, canBeList: true },
       { name: 'showDetails', type: 'boolean' },
     ])
   })
@@ -76,7 +76,7 @@ describe('detectVariables', () => {
           engine,
         ),
       ).toEqual([
-        { name: 'people', type: 'text' },
+        { name: 'people', type: 'list' },
         { name: 'owner', type: 'text' },
         { name: 'title', type: 'text' },
       ])
@@ -85,7 +85,7 @@ describe('detectVariables', () => {
     it('detects the list of an #each with block parameters, skipping the parameter', () => {
       expect(
         detectVariables('{{#each staff as |member|}}{{member.name}}{{/each}}', engine),
-      ).toEqual([{ name: 'staff', type: 'text' }])
+      ).toEqual([{ name: 'staff', type: 'list' }])
     })
 
     it('collects names in an else branch, which renders against the outer data', () => {
@@ -96,7 +96,7 @@ describe('detectVariables', () => {
           engine,
         ),
       ).toEqual([
-        { name: 'items', type: 'text' },
+        { name: 'items', type: 'list' },
         { name: 'emptyMessage', type: 'text' },
         { name: 'owner', type: 'text' },
         { name: 'noOwner', type: 'text' },
@@ -115,8 +115,27 @@ describe('detectVariables', () => {
 
     it('picks the outer scope back up after a block closes', () => {
       expect(detectVariables('{{#each items}}{{name}}{{/each}}{{name}}', engine)).toEqual([
-        { name: 'items', type: 'text' },
+        { name: 'items', type: 'list' },
         { name: 'name', type: 'text' },
+      ])
+    })
+
+    it('makes a list of a variable looped over, even where it is also tested or printed', () => {
+      expect(
+        detectVariables(
+          '{{#if items}}{{#each items}}{{this}}{{/each}}{{/if}} {{tags}}{{#each tags}}x{{/each}}',
+          engine,
+        ),
+      ).toEqual([
+        { name: 'items', type: 'list' },
+        { name: 'tags', type: 'list' },
+      ])
+    })
+
+    it('offers a list for a bare section, which loops when given one, but not for #if', () => {
+      expect(detectVariables('{{#items}}x{{/items}} {{#if flag}}y{{/if}}', engine)).toEqual([
+        { name: 'items', type: 'boolean', canBeList: true },
+        { name: 'flag', type: 'boolean' },
       ])
     })
   })
@@ -125,14 +144,14 @@ describe('detectVariables', () => {
     expect(
       detectVariables('{{#people}}{{name}} {{.}}{{/people}}', TemplateEngine.MUSTACHE),
     ).toEqual([
-      { name: 'people', type: 'boolean' },
+      { name: 'people', type: 'boolean', canBeList: true },
       { name: 'name', type: 'text' },
     ])
   })
 
   it('does not detect dotted names in legacy GC Notify, which has no path syntax', () => {
     expect(detectVariables('((user.name)) ((name))', TemplateEngine.LEGACY_GC_NOTIFY)).toEqual([
-      { name: 'name', type: 'text' },
+      { name: 'name', type: 'text', canBeList: true },
     ])
   })
 
@@ -147,7 +166,7 @@ describe('detectVariables', () => {
       detectVariables('((show??a (b) c)) (( spaced )) ((unclosed', TemplateEngine.LEGACY_GC_NOTIFY),
     ).toEqual([
       { name: 'show', type: 'boolean' },
-      { name: 'spaced', type: 'text' },
+      { name: 'spaced', type: 'text', canBeList: true },
     ])
   })
 
@@ -159,15 +178,15 @@ describe('detectVariables', () => {
     expect(performance.now() - started).toBeLessThan(1000)
   })
 
-  it('detects Mustache sections and inverted sections as booleans', () => {
+  it('detects Mustache sections and inverted sections as booleans that can be lists', () => {
     expect(
       detectVariables(
         '{{#items}}{{/items}} {{^isArchived}}hidden{{/isArchived}} {{name}}',
         TemplateEngine.MUSTACHE,
       ),
     ).toEqual([
-      { name: 'items', type: 'boolean' },
-      { name: 'isArchived', type: 'boolean' },
+      { name: 'items', type: 'boolean', canBeList: true },
+      { name: 'isArchived', type: 'boolean', canBeList: true },
       { name: 'name', type: 'text' },
     ])
   })

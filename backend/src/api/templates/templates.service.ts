@@ -392,9 +392,12 @@ export class TemplatesService {
       renderer: previewDto.engineCode as NotifyContent['renderer'],
     }
     const params = previewDto.params || {}
+    // Rendered as the stored template will be at send time, so nested values and lists reach the
+    // engine intact rather than flattened to JSON strings, as an inline API send would do.
+    const options = { keepParamShapes: true }
 
     if (previewDto.channelCode === NotificationChannel.EMAIL) {
-      const rendered = await this.inlineRenderingService.renderEmail(content, params)
+      const rendered = await this.inlineRenderingService.renderEmail(content, params, options)
       const bodyType = previewDto.engineCode === TemplateEngine.MJML ? 'html' : 'markdown'
       return {
         channelCode: previewDto.channelCode,
@@ -406,7 +409,7 @@ export class TemplatesService {
       }
     }
 
-    const rendered = await this.inlineRenderingService.renderSms(content, params)
+    const rendered = await this.inlineRenderingService.renderSms(content, params, options)
     return {
       channelCode: previewDto.channelCode,
       body: rendered.body,

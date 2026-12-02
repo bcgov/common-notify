@@ -1224,6 +1224,51 @@ describe('TemplatesService', () => {
       expect(result.body).toBe('Your code is 123456')
       expect(result.bodyType).toBe('markdown')
     })
+
+    it('should render nested values and lists as a stored template does, not as JSON strings', async () => {
+      const result = await service.previewTemplateBody({
+        body: 'Hi {{user.firstName}}{{#each items}} [{{this}}]{{/each}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.HANDLEBARS,
+        params: { user: { firstName: 'Molly' }, items: ['a', 'b'] },
+      })
+
+      expect(result.body).toBe('Hi Molly [a] [b]')
+    })
+
+    it('should loop over a list in a Mustache section', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#items}}<{{.}}>{{/items}}{{^empty}}none{{/empty}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.MUSTACHE,
+        params: { items: ['a', 'b'], empty: [] },
+      })
+
+      expect(result.body).toBe('<a><b>none')
+    })
+
+    it('should loop over a list with #each in an MJML body', async () => {
+      const result = await service.previewTemplateBody({
+        body: `
+          <mjml>
+            <mj-body>
+              <mj-section>
+                <mj-column>
+                  <mj-text>{{#each address}}<p>{{this}}</p>{{/each}}</mj-text>
+                </mj-column>
+              </mj-section>
+            </mj-body>
+          </mjml>
+        `,
+        subject: 'Address',
+        channelCode: NotificationChannel.EMAIL,
+        engineCode: TemplateEngine.MJML,
+        params: { address: ['123 Main St', 'Victoria BC'] },
+      })
+
+      expect(result.body).toContain('<p>123 Main St</p>')
+      expect(result.body).toContain('<p>Victoria BC</p>')
+    })
   })
 
   describe('deleteTemplate', () => {

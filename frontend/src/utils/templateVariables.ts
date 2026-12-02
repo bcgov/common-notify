@@ -1,16 +1,21 @@
 import { TemplateEngine } from '@/api/templates.api'
 
-export type VariableType = 'text' | 'boolean'
+export type VariableType = 'text' | 'boolean' | 'list'
 
 export interface DetectedVariable {
   name: string
   type: VariableType
   /** Printed and also tested, so a blank value is meaningful: it hides the tested section. */
   isOptional?: boolean
+  /** Renders as a list when given one, so the preview offers a List toggle beside its own type. */
+  canBeList?: boolean
 }
 
-/** How a template uses a variable: printed into the output, or tested by a condition. */
-type VariableUse = 'printed' | 'tested'
+/**
+ * How a template uses a variable: printed into the output, tested by a condition, opened as a
+ * section that loops when given a list ({{#x}}), or looped over (#each).
+ */
+type VariableUse = 'printed' | 'tested' | 'section' | 'looped'
 
 // Matches a single identifier (e.g. firstName). Legacy GC Notify has no dotted syntax.
 const IDENTIFIER = /^[a-zA-Z_$][\w$]*$/
@@ -53,9 +58,10 @@ function* mustacheTagContents(body: string): Generator<string> {
 }
 
 /**
- * Collects detected variables and how each is used. A variable that is only tested is a True/False
- * toggle; one that is printed anywhere needs a real value, so it is free text - and when it is also
- * tested, a blank value is how the preview shows the section hidden.
+ * Collects detected variables and how each is used. A variable looped over is a list. One that is
+ * only tested is a True/False toggle, which may be switched to a list when it opens a section. One
+ * that is printed anywhere needs a real value, so it is free text - and when it is also tested, a
+ * blank value is how the preview shows the section hidden.
  */
 class VariableCollector {
   private readonly found = new Map<string, Set<VariableUse>>()
@@ -75,8 +81,14 @@ class VariableCollector {
 
   toList(): DetectedVariable[] {
     return [...this.found].map(([name, uses]): DetectedVariable => {
-      if (!uses.has('printed')) return { name, type: 'boolean' }
-      return uses.has('tested') ? { name, type: 'text', isOptional: true } : { name, type: 'text' }
+      if (uses.has('looped')) return { name, type: 'list' }
+      const isTested = uses.has('tested') || uses.has('section')
+      if (!uses.has('printed')) {
+        return uses.has('section')
+          ? { name, type: 'boolean', canBeList: true }
+          : { name, type: 'boolean' }
+      }
+      return isTested ? { name, type: 'text', isOptional: true } : { name, type: 'text' }
     })
   }
 }
@@ -115,14 +127,14 @@ function collectBlockOpen(inner: string, into: VariableCollector | null): boolea
       into?.add(tokens.at(-1) as string, 'tested')
       return false
     }
-    // #each / #with take a value rather than a condition, so it counts as printed. The value
-    // comes first; `as |item|` block parameters may follow it.
-    into?.add(tokens[1], 'printed')
+    // #each loops over a list; #with takes a value rather than a condition, so it counts as
+    // printed. The value comes first; `as |item|` block parameters may follow it.
+    into?.add(tokens[1], helper === 'each' ? 'looped' : 'printed')
     return true
   }
 
-  // Mustache section / inverted section: the token itself is the variable
-  into?.add(helper.replace(/^&/, ''), 'tested')
+  // A section {{#x}} / {{^x}}: the token itself is the variable, a condition or a list to loop over
+  into?.add(helper.replace(/^&/, ''), 'section')
   return false
 }
 
@@ -193,15 +205,19 @@ function collectMustache(body: string, into: VariableCollector, isHandlebars: bo
 
 /**
  * Parse a template body and detect the variables it references, so the user can
- * supply sample values. Variables only used in a conditional (e.g. handlebars
- * {{#if x}} or a mustache section {{#x}}) are surfaced as boolean toggles;
+ * supply sample values. Variables looped over ({{#each x}}) are lists. Variables
+ * only used in a conditional (e.g. handlebars {{#if x}} or a mustache section
+ * {{#x}}) are surfaced as boolean toggles, which a section may switch to a list;
  * everything else is a free-text value, optional when it is also tested.
  */
 export function detectVariables(body: string, engine: TemplateEngine): DetectedVariable[] {
   if (engine === TemplateEngine.LEGACY_GC_NOTIFY) {
     const collector = new VariableCollector(IDENTIFIER)
     collectLegacy(body, collector)
-    return collector.toList()
+    // Legacy has no list syntax: a printed placeholder becomes a list when it is given one.
+    return collector
+      .toList()
+      .map((variable) => (variable.type === 'text' ? { ...variable, canBeList: true } : variable))
   }
 
   const collector = new VariableCollector(PATH)
