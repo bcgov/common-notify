@@ -1,4 +1,7 @@
 # Redis configuration for job queues and caching
+# NOTE: #353's merge run was dropped by merge.yml's workflow-level concurrency
+# group, and the Redis deploy only fires when charts/redis/ is in the HEAD^ diff,
+# so the PDB fix below never reached TEST/PROD. This line re-fires that trigger.
 architecture: replication
 global:
   storageClass: netapp-block-standard
