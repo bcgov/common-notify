@@ -161,6 +161,7 @@ const mockNotificationDedupService = {
 }
 
 const mockEventNotificationResolver = {
+  resolveEventId: vi.fn(),
   resolveSend: vi.fn(),
   resolveTestSend: vi.fn(),
 }
@@ -861,9 +862,46 @@ describe('Notify Controllers', () => {
         }
 
         beforeEach(() => {
+          mockEventNotificationResolver.resolveEventId.mockResolvedValue(eventId)
           mockEventNotificationResolver.resolveSend.mockResolvedValue(resolved)
           mockEventNotificationResolver.resolveTestSend.mockResolvedValue(resolved)
           mockNotificationDedupService.findDuplicate.mockResolvedValue(original)
+        })
+
+        it.each(['event', 'event/test'])('accepts a short name on %s', async (route) => {
+          await request(app.getHttpServer())
+            .post(`/api/v1/frontend/notifysimple/${route}`)
+            .send({
+              eventShortName: '  Permit-Approved  ',
+              ...(route.endsWith('test') && { to: ['test@example.com'] }),
+            })
+            .expect(202)
+          expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
+            expect.any(String),
+            'permit-approved',
+          )
+          const resolve = route.endsWith('test')
+            ? mockEventNotificationResolver.resolveTestSend
+            : mockEventNotificationResolver.resolveSend
+          expect(resolve.mock.calls[0][1]).toBe(eventId)
+          if (route.endsWith('test')) {
+            expect(mockNotificationService.create).toHaveBeenCalledWith(
+              expect.objectContaining({ eventId }),
+            )
+          }
+        })
+
+        it.each([
+          {},
+          { eventId, eventShortName: 'permit-approved' },
+          { eventId: 'invalid' },
+          { eventShortName: 'invalid name' },
+        ])('rejects invalid event identifiers %j', async (body) => {
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event')
+            .send(body)
+            .expect(400)
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
         })
 
         it('sends every test, even one identical to an earlier send', async () => {
@@ -888,12 +926,15 @@ describe('Notify Controllers', () => {
 
           const response = await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event/test')
-            .send({ eventId, mergeArray: [['to'], ['test@example.com']] })
+            .send({ eventShortName: 'permit-approved', mergeArray: [['to'], ['test@example.com']] })
             .expect(202)
 
           expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
           expect(mockNotificationDedupService.claim).not.toHaveBeenCalled()
           expect(response.body.duplicate).toBeUndefined()
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
         })
 
         it('still deduplicates a full event send', async () => {
