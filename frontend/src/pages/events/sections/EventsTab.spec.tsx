@@ -32,6 +32,45 @@ const descriptionField = () => screen.getByRole('textbox', { name: /Event descri
 const saveButton = () => screen.getByRole('button', { name: 'Save Event Settings' })
 
 describe('EventsTab', () => {
+  it('copies the persisted short name even when there are unsaved edits', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    renderTab(saved, { isDisabled: false })
+    await user.type(screen.getByRole('textbox', { name: /Short name/ }), '-unsaved')
+    await user.click(screen.getByRole('button', { name: 'Copy short name to clipboard' }))
+    expect(writeText).toHaveBeenCalledWith('permit-renewal')
+    expect(screen.getByRole('status')).toHaveTextContent('Short name copied')
+    writeText.mockRestore()
+  })
+
+  it('allows read-only users to copy the saved value', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    renderTab(saved, { isDisabled: true })
+    await user.click(screen.getByRole('button', { name: 'Copy short name to clipboard' }))
+    expect(writeText).toHaveBeenCalledWith('permit-renewal')
+    writeText.mockRestore()
+  })
+
+  it('shows a fallback when clipboard access fails', async () => {
+    const user = userEvent.setup()
+    const writeText = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValue(new Error('Blocked'))
+    renderTab()
+    await user.click(screen.getByRole('button', { name: 'Copy short name to clipboard' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Select and copy the value above')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    writeText.mockRestore()
+  })
+
+  it('does not offer copying before the event is created', () => {
+    renderTab(empty)
+    expect(
+      screen.queryByRole('button', { name: 'Copy short name to clipboard' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('suggests a short name until the user edits it', async () => {
     renderTab(empty)
     const field = screen.getByRole('textbox', { name: /Short name/ })

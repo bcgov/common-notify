@@ -40,6 +40,19 @@ const EventsTab: FC<EventsTabProps> = ({
   const [shortNameError, setShortNameError] = useState<string>()
   const [description, setDescription] = useState(values.description)
   const [saving, setSaving] = useState(false)
+  const [copiedShortName, setCopiedShortName] = useState<string>()
+  const [copyError, setCopyError] = useState(false)
+
+  async function copyShortName() {
+    setCopyError(false)
+    setCopiedShortName(undefined)
+    try {
+      await navigator.clipboard.writeText(values.eventShortName)
+      setCopiedShortName(values.eventShortName)
+    } catch {
+      setCopyError(true)
+    }
+  }
 
   const trimmedName = name.trim()
   const normalizedShortName = eventShortName.trim().toLowerCase()
@@ -123,6 +136,23 @@ const EventsTab: FC<EventsTabProps> = ({
         isInvalid={!!shortNameError || (shortNameEdited && shortNameInvalid)}
         errorMessage={shortNameError || 'Enter 1–64 letters or digits separated by single hyphens.'}
       />
+
+      {!isCreating && values.eventShortName && (
+        <div>
+          <p>
+            API short name: <code>{values.eventShortName}</code>
+          </p>
+          <Button type="button" variant="secondary" onClick={copyShortName}>
+            Copy short name to clipboard
+          </Button>
+          <span role="status">
+            {copiedShortName === values.eventShortName ? 'Short name copied' : ''}
+          </span>
+          {copyError && (
+            <p role="alert">Could not copy short name. Select and copy the value above.</p>
+          )}
+        </div>
+      )}
 
       <TextArea
         label="Event description"
