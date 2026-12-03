@@ -13,6 +13,7 @@ vi.mock('../../../queue/redis-connection', () => ({
   createRedisClient: vi.fn(() => clientMock),
 }))
 
+import { createRedisClient } from '../../../queue/redis-connection'
 import { NotificationDedupService } from './notification-dedup.service'
 import type { NotificationService } from '../../notification/notification.service'
 
@@ -42,6 +43,33 @@ describe('NotificationDedupService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clientMock.quit.mockResolvedValue('OK')
+  })
+
+  it('follows Sentinel like every other Redis client, rather than pinning to redisHost', () => {
+    const sentinels = [{ host: 'common-notify-redis', port: 26379 }]
+    new NotificationDedupService(
+      {
+        get: vi.fn((key: string) =>
+          key === 'dedup.windowSeconds'
+            ? 300
+            : {
+                host: 'localhost',
+                port: 6379,
+                db: 0,
+                sentinels,
+                masterName: 'mymaster',
+                sentinelPassword: 'secret',
+              },
+        ),
+      } as unknown as ConfigService,
+      { findOne } as unknown as NotificationService,
+    )
+
+    expect(createRedisClient).toHaveBeenCalledWith(
+      expect.objectContaining({ sentinels, masterName: 'mymaster', sentinelPassword: 'secret' }),
+      'NotificationDedupService',
+      expect.anything(),
+    )
   })
 
   describe('fingerprint', () => {
