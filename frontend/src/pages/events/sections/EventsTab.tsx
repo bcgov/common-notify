@@ -145,9 +145,7 @@ const EventsTab: FC<EventsTabProps> = ({
           <Button type="button" variant="secondary" onClick={copyShortName}>
             Copy short name to clipboard
           </Button>
-          <span role="status">
-            {copiedShortName === values.eventShortName ? 'Short name copied' : ''}
-          </span>
+          <output>{copiedShortName === values.eventShortName ? 'Short name copied' : ''}</output>
           {copyError && (
             <p role="alert">Could not copy short name. Select and copy the value above.</p>
           )}

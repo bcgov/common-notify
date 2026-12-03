@@ -19,6 +19,11 @@ async function fillForm() {
 }
 
 describe('CreateEvent', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.canEdit = true
+  })
+
   it('shows short-name conflicts in a toast and beside the field', async () => {
     vi.mocked(createEvent).mockRejectedValue(
       Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
@@ -31,10 +36,6 @@ describe('CreateEvent', () => {
       'aria-invalid',
       'true',
     )
-  })
-  beforeEach(() => {
-    vi.clearAllMocks()
-    state.canEdit = true
   })
   it('starts empty with save disabled', () => {
     render(<CreateEvent />)
