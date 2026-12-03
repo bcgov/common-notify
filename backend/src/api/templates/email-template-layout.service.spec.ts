@@ -226,6 +226,19 @@ describe('EmailTemplateLayoutService', () => {
     })
   })
 
+  it('keeps a single newline in a markdown body as a line break, as the preview does', async () => {
+    vi.mocked(tenantSettingsService.findByTenantId).mockResolvedValue(null)
+
+    const result = await service.apply(template, {
+      body: 'Thank you,\nVital Statistics Agency\n\nNeed help?\nCall us',
+      bodyType: 'markdown',
+    })
+
+    expect(result.body).toContain(
+      '<p>Thank you,<br>\nVital Statistics Agency</p>\n<p>Need help?<br>\nCall us</p>\n',
+    )
+  })
+
   it('inserts the header inside the body of a complete document such as MJML output', async () => {
     vi.mocked(tenantSettingsService.findByTenantId).mockResolvedValue({
       emailLogoId: 'logo-id',
