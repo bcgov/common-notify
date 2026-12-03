@@ -239,6 +239,28 @@ $preview-gutter: $spacing-xl * 1.5;
   }
 }
 
+// An item of a list of objects: its number beside a column of fields, and its Delete below them.
+.notification-preview__list-item--group {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr);
+  align-items: start;
+
+  .notification-preview__list-delete {
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+
+.notification-preview__list-fields {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 // Room for a two-digit number. Every row has the same number and Delete widths, so the inputs line
 // up at one width.
 .notification-preview__list-number {

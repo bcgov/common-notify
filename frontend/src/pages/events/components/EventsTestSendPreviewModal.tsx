@@ -13,6 +13,7 @@ import {
   initializePreviewValues,
   isMissingPreviewValue,
   previewRenderParams,
+  withListFields,
   withListMode,
 } from '@/utils/templatePreviewValues'
 import type { RenderedNotification } from './EventsEmailPreview'
@@ -72,7 +73,7 @@ const EventsTestSendPreviewModal: FC<EventsTestSendPreviewModalProps> = ({
     isMissingPreviewValue(variable, draft, listNames)
 
   // Dismissed per message, so closing the note about values doesn't hide a later warning.
-  const notice = variables.some(isEmptyField)
+  const notice = withListFields(variables, listNames).some(isEmptyField)
     ? ({ variant: 'warning', description: 'Some fields are empty.' } as const)
     : ({
         variant: 'info',
@@ -159,13 +160,14 @@ const EventsTestSendPreviewModal: FC<EventsTestSendPreviewModalProps> = ({
           />
         )
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         value: draft[variable.name] ?? '',
         type: variable.type,
         isOptional: variable.isOptional,
         canBeList: variable.canBeList,
         isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
         isInvalid: isEmptyField(variable),
         errorMessage: 'This field is empty.',
       }))}

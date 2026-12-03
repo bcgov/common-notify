@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   initializePreviewValues,
   isMissingPreviewValue,
+  parseItemsValue,
   parseListValue,
   previewRenderParams,
+  serializeItems,
+  withListFields,
   withListMode,
 } from './templatePreviewValues'
 import type { DetectedVariable } from './templateVariables'
@@ -147,6 +150,106 @@ describe('template preview values', () => {
   it('treats prototype property names as ordinary placeholders', () => {
     expect(initializePreviewValues([{ name: 'constructor', type: 'text' }], {})).toEqual({
       constructor: '',
+    })
+  })
+
+  describe('lists of objects', () => {
+    const notifications: DetectedVariable = {
+      name: 'notifications',
+      type: 'list',
+      itemFields: [
+        { name: 'title', type: 'text' },
+        { name: 'address.city', type: 'text' },
+        { name: 'note', type: 'text', isOptional: true },
+        { name: 'urgent', type: 'boolean' },
+      ],
+    }
+    const fields = notifications.itemFields!
+
+    it('reads the items from JSON, keeping only string values for known fields', () => {
+      expect(
+        parseItemsValue('[{"title":"A","urgent":"false","extra":"x","note":5}]', fields),
+      ).toEqual([{ title: 'A', 'address.city': '', note: '', urgent: 'false' }])
+    })
+
+    it('reads any other value as a blank item per line, a toggle starting on True', () => {
+      const blank = { title: '', 'address.city': '', note: '', urgent: 'true' }
+      expect(parseItemsValue('\n', fields)).toEqual([blank, blank])
+      expect(parseItemsValue('Ann', fields)).toEqual([blank])
+      expect(parseItemsValue('[]', fields)).toEqual([blank])
+    })
+
+    it('round-trips items through their value', () => {
+      const items = [{ title: 'A', 'address.city': 'Victoria', note: '', urgent: 'true' }]
+      expect(parseItemsValue(serializeItems(items), fields)).toEqual(items)
+    })
+
+    it('sends filled items as objects, nesting dotted fields and dropping blank items', () => {
+      const value = serializeItems([
+        { title: 'A', 'address.city': 'Victoria', note: '', urgent: 'false' },
+        { title: '', 'address.city': '', note: ' ', urgent: 'true' },
+        { title: 'B', 'address.city': '', note: 'n', urgent: 'true' },
+      ])
+      expect(previewRenderParams([notifications], { notifications: value })).toEqual({
+        notifications: [
+          { title: 'A', address: { city: 'Victoria' }, note: '', urgent: '' },
+          { title: 'B', address: { city: '' }, note: 'n', urgent: 'true' },
+        ],
+      })
+    })
+
+    it('ignores item fields that would reach the object prototype', () => {
+      const unsafe: DetectedVariable = {
+        name: 'rows',
+        type: 'list',
+        itemFields: [
+          { name: '__proto__.polluted', type: 'text' },
+          { name: 'id', type: 'text' },
+        ],
+      }
+      const value = serializeItems([{ '__proto__.polluted': 'yes', id: '1' }])
+      const params = previewRenderParams([unsafe], { rows: value })
+      expect(params).toEqual({ rows: [{ id: '1' }] })
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    })
+
+    it('is missing a value with no filled items, or a filled item lacking a required field', () => {
+      const missing = (items: Record<string, string>[]) =>
+        isMissingPreviewValue(notifications, { notifications: serializeItems(items) })
+      const item = { title: 'A', 'address.city': 'V', note: '', urgent: 'true' }
+      expect(missing([item])).toBe(false)
+      expect(isMissingPreviewValue(notifications, { notifications: '\n' })).toBe(true)
+      expect(missing([item, { ...item, 'address.city': '' }])).toBe(true)
+    })
+
+    it('moves the fields used only inside a switched section into its items', () => {
+      const section: DetectedVariable[] = [
+        {
+          name: 'people',
+          type: 'boolean',
+          canBeList: true,
+          sectionFields: [{ name: 'name', type: 'text' }],
+        },
+        { name: 'name', type: 'text' },
+        { name: 'title', type: 'text' },
+      ]
+      expect(withListFields(section, new Set()).map((v) => v.name)).toEqual([
+        'people',
+        'name',
+        'title',
+      ])
+
+      const lists = new Set(['people'])
+      expect(withListFields(section, lists)).toEqual([
+        { ...section[0], itemFields: [{ name: 'name', type: 'text' }] },
+        { name: 'title', type: 'text' },
+      ])
+      const values = { people: serializeItems([{ name: 'Ann' }, { name: 'Bo' }]), name: 'x' }
+      expect(previewRenderParams(section, { ...values, title: 'T' }, lists)).toEqual({
+        people: [{ name: 'Ann' }, { name: 'Bo' }],
+        title: 'T',
+      })
+      expect(isMissingPreviewValue(section[0], values, lists)).toBe(false)
     })
   })
 })

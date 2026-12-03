@@ -12,7 +12,12 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from '@bcgov/design-system-react-components'
-import { EMPTY_LIST_VALUE } from '@/utils/templatePreviewValues'
+import {
+  EMPTY_LIST_VALUE,
+  parseItemsValue,
+  serializeItems,
+  type ItemField,
+} from '@/utils/templatePreviewValues'
 import '@/scss/components/notification-preview.scss'
 
 export type PreviewVariableType = 'text' | 'boolean' | 'list'
@@ -27,6 +32,8 @@ export interface PreviewVariable {
   canBeList?: boolean
   /** The List switch is on. */
   isList?: boolean
+  /** A list's item fields, when each item is an object rather than a line of text. */
+  itemFields?: ItemField[]
   /** Marks the field invalid; only meaningful when the list is editable. */
   isInvalid?: boolean
   errorMessage?: string
@@ -156,26 +163,44 @@ function listItems(value: string): string[] {
 /** The most inputs the count can ask for, so a typed 999 does not build 999 inputs. */
 const MAX_LIST_ITEMS = 50
 
-/**
- * A list: a count stepper, then one numbered input per item, each with a Delete. The value stays
- * one item per line, so saved preview data is still a string; a blank input is kept as a blank
- * line, which is dropped when the list is sent.
- */
-const ListInput: FC<{
+/** A list's items, of either kind, and how to show and change one. */
+interface ListShellProps<T> {
   variable: PreviewVariable
   /** Labels the count with the name; absent when the name is already shown beside a List switch. */
   showName?: boolean
   isEditable?: boolean
-  onVariableChange?: (name: string, value: string) => void
-}> = ({ variable, showName, isEditable, onVariableChange }) => {
-  const items = listItems(variable.value)
-  const change = (next: string[]) => onVariableChange?.(variable.name, next.join('\n'))
+  items: T[]
+  /** The item a larger count adds. */
+  blankItem: () => T
+  onChange: (items: T[]) => void
+  /** Each item is a group of fields, with its Delete below them rather than beside one input. */
+  isGroup?: boolean
+  renderItem: (item: T, index: number, update: (item: T) => void) => ReactNode
+}
+
+/** A list: a count stepper, then each item numbered, with a Delete. */
+function ListShell<T>({
+  variable,
+  showName,
+  isEditable,
+  items,
+  blankItem,
+  onChange,
+  isGroup,
+  renderItem,
+}: Readonly<ListShellProps<T>>) {
   // A larger count adds blank items and a smaller one drops items from the end.
   const resize = (count: number) => {
     if (Number.isNaN(count)) return
     const size = Math.min(MAX_LIST_ITEMS, Math.max(1, Math.floor(count)))
-    change(Array.from({ length: size }, (_, i) => items[i] ?? ''))
+    onChange(Array.from({ length: size }, (_, i) => items[i] ?? blankItem()))
   }
+  const itemClass = [
+    'notification-preview__list-item',
+    isGroup && 'notification-preview__list-item--group',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <fieldset className="notification-preview__list" aria-label={variable.name}>
@@ -196,19 +221,13 @@ const ListInput: FC<{
         {items.map((item, index) => (
           // Items have no identity of their own; the inputs are controlled, so keying by position
           // still shows the right values after a middle item is deleted.
-          <li key={index} className="notification-preview__list-item">
+          <li key={index} className={itemClass}>
             <span className="notification-preview__list-number" aria-hidden="true">
               {index + 1})
             </span>
-            <div className="notification-preview__field-text">
-              <TextField
-                aria-label={`${variable.name} item ${index + 1}`}
-                value={item}
-                onChange={(value) => change(items.map((old, i) => (i === index ? value : old)))}
-                isReadOnly={!isEditable}
-                isInvalid={variable.isInvalid}
-              />
-            </div>
+            {renderItem(item, index, (next) =>
+              onChange(items.map((old, i) => (i === index ? next : old))),
+            )}
             {isEditable && (
               <span className="notification-preview__list-delete">
                 <Button
@@ -217,9 +236,9 @@ const ListInput: FC<{
                   size="small"
                   danger
                   aria-label={`Delete ${variable.name} item ${index + 1}`}
-                  // One input is always shown, matching the count's minimum.
+                  // One item is always shown, matching the count's minimum.
                   isDisabled={items.length <= 1}
-                  onPress={() => change(items.filter((_, i) => i !== index))}
+                  onPress={() => onChange(items.filter((_, i) => i !== index))}
                 >
                   Delete
                 </Button>
@@ -235,14 +254,100 @@ const ListInput: FC<{
   )
 }
 
+/**
+ * A list of text items, one input each, or of objects, a group of fields each. A text list's value
+ * stays one item per line and an object list's is JSON, so saved preview data is still a string.
+ * A blank item is kept, and dropped when the list is sent.
+ */
+const ListInput: FC<{
+  variable: PreviewVariable
+  showName?: boolean
+  isEditable?: boolean
+  onVariableChange?: (name: string, value: string) => void
+}> = ({ variable, showName, isEditable, onVariableChange }) => {
+  const fields = variable.itemFields ?? []
+
+  if (fields.length === 0) {
+    return (
+      <ListShell
+        variable={variable}
+        showName={showName}
+        isEditable={isEditable}
+        items={listItems(variable.value)}
+        blankItem={() => ''}
+        onChange={(items) => onVariableChange?.(variable.name, items.join('\n'))}
+        renderItem={(item, index, update) => (
+          <div className="notification-preview__field-text">
+            <TextField
+              aria-label={`${variable.name} item ${index + 1}`}
+              value={item}
+              onChange={update}
+              isReadOnly={!isEditable}
+              isInvalid={variable.isInvalid}
+            />
+          </div>
+        )}
+      />
+    )
+  }
+
+  return (
+    <ListShell
+      variable={variable}
+      showName={showName}
+      isEditable={isEditable}
+      isGroup
+      items={parseItemsValue(variable.value, fields)}
+      blankItem={() => parseItemsValue('', fields)[0]}
+      onChange={(items) => onVariableChange?.(variable.name, serializeItems(items))}
+      renderItem={(item, index, update) => (
+        // The group names the item, so its fields can keep their short visible names.
+        <fieldset
+          className="notification-preview__list-fields"
+          aria-label={`${variable.name} item ${index + 1}`}
+        >
+          {fields.map((field) => {
+            const value = item[field.name] ?? ''
+            return (
+              <VariableInput
+                key={field.name}
+                variable={{
+                  name: field.name,
+                  type: field.type,
+                  isOptional: field.isOptional,
+                  value,
+                  isInvalid:
+                    variable.isInvalid &&
+                    field.type === 'text' &&
+                    !field.isOptional &&
+                    !value.trim(),
+                }}
+                label={field.name}
+                isEditable={isEditable}
+                onVariableChange={(name, next) => update({ ...item, [name]: next })}
+              />
+            )
+          })}
+        </fieldset>
+      )}
+    />
+  )
+}
+
+// A declaration rather than a const, so the list above can show an item's fields with it.
 /** One preview value: a list of items, a True/False pair, or a text field. */
-const VariableInput: FC<{
+function VariableInput({
+  variable,
+  label,
+  isEditable,
+  onVariableChange,
+}: Readonly<{
   variable: PreviewVariable
   /** Visible label; absent when the name is already shown beside a List switch. */
   label?: string
   isEditable?: boolean
   onVariableChange?: (name: string, value: string) => void
-}> = ({ variable, label, isEditable, onVariableChange }) => {
+}>) {
   if (variable.type === 'list' || variable.isList) {
     return (
       <ListInput

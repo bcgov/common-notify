@@ -14,6 +14,7 @@ import { detectVariables } from '@/utils/templateVariables'
 import {
   initializePreviewValues,
   previewRenderParams,
+  withListFields,
   withListMode,
 } from '@/utils/templatePreviewValues'
 import { useCstarRoles } from '@/hooks/useCstarRoles'
@@ -187,13 +188,14 @@ const EventsEmailPreviewModal: FC<EventsEmailPreviewModalProps> = ({
           )}
         </>
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         value: values[variable.name] ?? '',
         type: variable.type,
         isOptional: variable.isOptional,
         canBeList: variable.canBeList,
         isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
       }))}
       variablesIntro="Provide values for all variables in your template."
       isEditable={!loadingValues && !loading && !loadError}

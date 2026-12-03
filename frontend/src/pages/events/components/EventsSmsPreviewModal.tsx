@@ -9,6 +9,7 @@ import {
   initializePreviewValues,
   isMissingPreviewValue,
   previewRenderParams,
+  withListFields,
   withListMode,
 } from '@/utils/templatePreviewValues'
 import EventsSmsEstimate from './EventsSmsEstimate'
@@ -103,12 +104,13 @@ export default function EventsSmsPreviewModal({
           <SvgCloseIcon />
         </Button>
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         type: variable.type,
         isOptional: variable.isOptional,
         canBeList: variable.canBeList,
         isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
         value: values[variable.name] ?? '',
         isInvalid: attempted && missing(variable),
         errorMessage: 'Enter a value.',
@@ -138,7 +140,7 @@ export default function EventsSmsPreviewModal({
             variant="primary"
             onPress={() => {
               setAttempted(true)
-              if (variables.some(missing)) return
+              if (withListFields(variables, listNames).some(missing)) return
               onSaveValues(values)
             }}
           >

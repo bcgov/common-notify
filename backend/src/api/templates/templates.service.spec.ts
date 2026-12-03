@@ -1305,6 +1305,61 @@ describe('TemplatesService', () => {
       expect(result.body).toContain('<p>123 Main St</p>')
       expect(result.body).toContain('<p>Victoria BC</p>')
     })
+
+    // The preview sends a loop whose body uses names as a list of objects, one per item.
+    const notifications = [
+      { title: 'Application received', status: 'Complete', address: { city: 'Victoria' } },
+      { title: 'Document review', status: 'In progress', urgent: 'true' },
+    ]
+
+    it('should render a list of objects with #each in a Handlebars body', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#each notifications}}[{{title}}: {{this.status}}{{#if urgent}} !{{/if}} {{address.city}}]{{/each}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.HANDLEBARS,
+        params: { notifications },
+      })
+
+      expect(result.body).toBe(
+        '[Application received: Complete Victoria][Document review: In progress ! ]',
+      )
+    })
+
+    it('should render a list of objects in a Mustache section', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#notifications}}[{{title}}: {{status}}]{{/notifications}} by {{title}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.MUSTACHE,
+        params: { notifications, title: 'Ops' },
+      })
+
+      expect(result.body).toBe(
+        '[Application received: Complete][Document review: In progress] by Ops',
+      )
+    })
+
+    it('should render a list of objects with #each in an MJML body', async () => {
+      const result = await service.previewTemplateBody({
+        body: `
+          <mjml>
+            <mj-body>
+              <mj-section>
+                <mj-column>
+                  <mj-text>{{#each notifications}}<p>{{title}} - {{status}}</p>{{/each}}</mj-text>
+                </mj-column>
+              </mj-section>
+            </mj-body>
+          </mjml>
+        `,
+        subject: 'Notifications',
+        channelCode: NotificationChannel.EMAIL,
+        engineCode: TemplateEngine.MJML,
+        params: { notifications },
+      })
+
+      expect(result.body).toContain('<p>Application received - Complete</p>')
+      expect(result.body).toContain('<p>Document review - In progress</p>')
+    })
   })
 
   describe('deleteTemplate', () => {

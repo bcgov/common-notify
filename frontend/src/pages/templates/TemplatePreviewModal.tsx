@@ -17,6 +17,7 @@ import {
   initializePreviewValues,
   isMissingPreviewValue,
   previewRenderParams,
+  withListFields,
   withListMode,
 } from '@/utils/templatePreviewValues'
 import '@/scss/components/templates.scss'
@@ -217,13 +218,14 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
           {activeTab === 'raw' && error && <p role="alert">{error}</p>}
         </>
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         value: values[variable.name] ?? '',
         type: variable.type,
         isOptional: variable.isOptional,
         canBeList: variable.canBeList,
         isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
         isInvalid: showErrors && isMissingPreviewValue(variable, values, listNames),
         errorMessage: 'This field is empty.',
       }))}

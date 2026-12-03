@@ -68,7 +68,7 @@ describe('detectVariables', () => {
   )
 
   describe.each([TemplateEngine.HANDLEBARS, TemplateEngine.MJML])('%s scopes', (engine) => {
-    it('skips this and names scoped to an #each or #with item', () => {
+    it('keeps names scoped to an #each item as its fields, and skips this and #with names', () => {
       expect(
         detectVariables(
           '{{this}} {{#each people}}{{name}} {{this}} {{#if this}}x{{/if}} {{@index}}{{/each}} ' +
@@ -76,16 +76,71 @@ describe('detectVariables', () => {
           engine,
         ),
       ).toEqual([
-        { name: 'people', type: 'list' },
+        { name: 'people', type: 'list', itemFields: [{ name: 'name', type: 'text' }] },
         { name: 'owner', type: 'text' },
         { name: 'title', type: 'text' },
       ])
     })
 
-    it('detects the list of an #each with block parameters, skipping the parameter', () => {
+    it('reads an #each block parameter as the item itself', () => {
       expect(
-        detectVariables('{{#each staff as |member|}}{{member.name}}{{/each}}', engine),
-      ).toEqual([{ name: 'staff', type: 'list' }])
+        detectVariables(
+          '{{#each staff as |member|}}{{member.name}} {{member}} {{other}}{{/each}}',
+          engine,
+        ),
+      ).toEqual([
+        {
+          name: 'staff',
+          type: 'list',
+          itemFields: [
+            { name: 'name', type: 'text' },
+            { name: 'other', type: 'text' },
+          ],
+        },
+      ])
+    })
+
+    it('types item fields as top-level fields are typed, reading this.x as x', () => {
+      expect(
+        detectVariables(
+          '{{#each notifications}}{{title}} {{this.status}} {{address.city}}' +
+            '{{#if urgent}}!{{/if}}{{#if note}}{{note}}{{/if}}{{/each}}',
+          engine,
+        ),
+      ).toEqual([
+        {
+          name: 'notifications',
+          type: 'list',
+          itemFields: [
+            { name: 'title', type: 'text' },
+            { name: 'status', type: 'text' },
+            { name: 'address.city', type: 'text' },
+            { name: 'urgent', type: 'boolean' },
+            { name: 'note', type: 'text', isOptional: true },
+          ],
+        },
+      ])
+    })
+
+    it('leaves a loop inside an item, and its names, without an input', () => {
+      expect(
+        detectVariables('{{#each orders}}{{id}}{{#each lines}}{{sku}}{{/each}}{{/each}}', engine),
+      ).toEqual([{ name: 'orders', type: 'list', itemFields: [{ name: 'id', type: 'text' }] }])
+    })
+
+    it('keeps the names used only inside a bare section as its fields', () => {
+      expect(detectVariables('{{#people}}{{name}} {{title}}{{/people}} {{title}}', engine)).toEqual(
+        [
+          {
+            name: 'people',
+            type: 'boolean',
+            canBeList: true,
+            sectionFields: [{ name: 'name', type: 'text' }],
+          },
+          { name: 'name', type: 'text' },
+          { name: 'title', type: 'text' },
+        ],
+      )
     })
 
     it('collects names in an else branch, which renders against the outer data', () => {
@@ -96,7 +151,7 @@ describe('detectVariables', () => {
           engine,
         ),
       ).toEqual([
-        { name: 'items', type: 'list' },
+        { name: 'items', type: 'list', itemFields: [{ name: 'name', type: 'text' }] },
         { name: 'emptyMessage', type: 'text' },
         { name: 'owner', type: 'text' },
         { name: 'noOwner', type: 'text' },
@@ -115,7 +170,7 @@ describe('detectVariables', () => {
 
     it('picks the outer scope back up after a block closes', () => {
       expect(detectVariables('{{#each items}}{{name}}{{/each}}{{name}}', engine)).toEqual([
-        { name: 'items', type: 'list' },
+        { name: 'items', type: 'list', itemFields: [{ name: 'name', type: 'text' }] },
         { name: 'name', type: 'text' },
       ])
     })
@@ -144,8 +199,33 @@ describe('detectVariables', () => {
     expect(
       detectVariables('{{#people}}{{name}} {{.}}{{/people}}', TemplateEngine.MUSTACHE),
     ).toEqual([
-      { name: 'people', type: 'boolean', canBeList: true },
+      {
+        name: 'people',
+        type: 'boolean',
+        canBeList: true,
+        sectionFields: [{ name: 'name', type: 'text' }],
+      },
       { name: 'name', type: 'text' },
+    ])
+  })
+
+  it('leaves a name used outside a Mustache section, or in an inverted one, out of its fields', () => {
+    expect(
+      detectVariables(
+        '{{#notifications}}{{title}} {{status}}{{/notifications}}' +
+          '{{^notifications}}{{none}}{{/notifications}} Footer for {{title}}',
+        TemplateEngine.MUSTACHE,
+      ),
+    ).toEqual([
+      {
+        name: 'notifications',
+        type: 'boolean',
+        canBeList: true,
+        sectionFields: [{ name: 'status', type: 'text' }],
+      },
+      { name: 'title', type: 'text' },
+      { name: 'status', type: 'text' },
+      { name: 'none', type: 'text' },
     ])
   })
 

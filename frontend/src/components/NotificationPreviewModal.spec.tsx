@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import NotificationPreviewModal from './NotificationPreviewModal'
 import type { PreviewVariable } from './NotificationPreviewModal'
@@ -220,6 +220,75 @@ describe('NotificationPreviewModal', () => {
 
     expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'staff' })).toHaveAttribute('readonly')
+  })
+
+  describe('a list of objects', () => {
+    const itemFields = [
+      { name: 'title', type: 'text' as const },
+      { name: 'urgent', type: 'boolean' as const },
+    ]
+    const value = JSON.stringify([
+      { title: 'Application received', urgent: 'true' },
+      { title: 'Document review', urgent: 'false' },
+    ])
+
+    it('shows a group of named fields per item', () => {
+      renderModal({
+        isEditable: true,
+        variables: [{ name: 'notifications', value, type: 'list', itemFields }],
+      })
+
+      expect(screen.getByRole('textbox', { name: 'notifications(required)' })).toHaveValue('2')
+      const second = screen.getByRole('group', { name: 'notifications item 2' })
+      expect(within(second).getByRole('textbox', { name: /^title/ })).toHaveValue('Document review')
+      expect(within(second).getByRole('radio', { name: 'False' })).toBeChecked()
+    })
+
+    it('reports an edited field as the items, in JSON', async () => {
+      const onVariableChange = vi.fn()
+      renderModal({
+        isEditable: true,
+        onVariableChange,
+        variables: [{ name: 'notifications', value, type: 'list', itemFields }],
+      })
+
+      const first = screen.getByRole('group', { name: 'notifications item 1' })
+      await userEvent.click(within(first).getByRole('radio', { name: 'False' }))
+
+      expect(JSON.parse(onVariableChange.mock.lastCall?.[1] as string)).toEqual([
+        { title: 'Application received', urgent: 'false' },
+        { title: 'Document review', urgent: 'false' },
+      ])
+    })
+
+    it('adds a blank item with the stepper and deletes any item', async () => {
+      const onVariableChange = vi.fn()
+      renderModal({
+        isEditable: true,
+        onVariableChange,
+        variables: [{ name: 'notifications', value, type: 'list', itemFields }],
+      })
+
+      await userEvent.click(screen.getByRole('button', { name: /^Increase notifications/ }))
+      expect(JSON.parse(onVariableChange.mock.lastCall?.[1] as string)).toHaveLength(3)
+      expect(JSON.parse(onVariableChange.mock.lastCall?.[1] as string)[2]).toEqual({
+        title: '',
+        urgent: 'true',
+      })
+
+      await userEvent.click(screen.getByRole('button', { name: 'Delete notifications item 1' }))
+      expect(JSON.parse(onVariableChange.mock.lastCall?.[1] as string)).toEqual([
+        { title: 'Document review', urgent: 'false' },
+      ])
+    })
+
+    it('locks the fields when the values came from somewhere else', () => {
+      renderModal({ variables: [{ name: 'notifications', value, type: 'list', itemFields }] })
+
+      expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument()
+      const first = screen.getByRole('group', { name: 'notifications item 1' })
+      expect(within(first).getByRole('textbox', { name: 'title' })).toHaveAttribute('readonly')
+    })
   })
 
   it('flags an empty list once, below its inputs', () => {

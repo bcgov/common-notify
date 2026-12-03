@@ -9,6 +9,10 @@ export interface DetectedVariable {
   isOptional?: boolean
   /** Renders as a list when given one, so the preview offers a List toggle beside its own type. */
   canBeList?: boolean
+  /** A list's item fields: the names used inside its loop. None for a list of text items. */
+  itemFields?: DetectedVariable[]
+  /** The names used only inside this section, which become its item fields when it is a list. */
+  sectionFields?: DetectedVariable[]
 }
 
 /**
@@ -57,20 +61,46 @@ function* mustacheTagContents(body: string): Generator<string> {
   }
 }
 
+/** A variable's type from how the template uses it. */
+function variableType(name: string, uses: ReadonlySet<VariableUse>): DetectedVariable {
+  if (uses.has('looped')) return { name, type: 'list' }
+  const isTested = uses.has('tested') || uses.has('section')
+  if (!uses.has('printed')) {
+    return uses.has('section')
+      ? { name, type: 'boolean', canBeList: true }
+      : { name, type: 'boolean' }
+  }
+  return isTested ? { name, type: 'text', isOptional: true } : { name, type: 'text' }
+}
+
 /**
  * Collects detected variables and how each is used. A variable looped over is a list. One that is
  * only tested is a True/False toggle, which may be switched to a list when it opens a section. One
  * that is printed anywhere needs a real value, so it is free text - and when it is also tested, a
  * blank value is how the preview shows the section hidden.
+ *
+ * A variable looped over or opened as a section also collects the names used inside it: the fields
+ * of each item when it is given a list.
  */
 class VariableCollector {
   private readonly found = new Map<string, Set<VariableUse>>()
+  /** How many tags use each name, to tell a name used only inside a section from one used outside it too. */
+  private readonly counts = new Map<string, number>()
+  private readonly children = new Map<string, VariableCollector>()
 
-  /** @param namePattern Which names are variables; anything else is skipped. */
-  constructor(private readonly namePattern: RegExp) {}
+  /**
+   * @param namePattern Which names are variables; anything else is skipped.
+   * @param isItem Collects an item's fields, where `this.x` is the item's own `x`.
+   */
+  constructor(
+    private readonly namePattern: RegExp,
+    private readonly isItem = false,
+  ) {}
 
-  add(name: string, use: VariableUse): void {
+  add(rawName: string, use: VariableUse): void {
+    const name = this.isItem ? rawName.replace(/^this\./, '') : rawName
     if (!this.namePattern.test(name)) return
+    this.counts.set(name, (this.counts.get(name) ?? 0) + 1)
     const uses = this.found.get(name)
     if (uses) {
       uses.add(use)
@@ -79,17 +109,36 @@ class VariableCollector {
     }
   }
 
+  /** The collector for the names used inside `name`, or null when `name` is not a variable. */
+  child(name: string): VariableCollector | null {
+    if (!this.namePattern.test(name)) return null
+    let child = this.children.get(name)
+    if (!child) {
+      child = new VariableCollector(this.namePattern, true)
+      this.children.set(name, child)
+    }
+    return child
+  }
+
   toList(): DetectedVariable[] {
-    return [...this.found].map(([name, uses]): DetectedVariable => {
-      if (uses.has('looped')) return { name, type: 'list' }
-      const isTested = uses.has('tested') || uses.has('section')
-      if (!uses.has('printed')) {
-        return uses.has('section')
-          ? { name, type: 'boolean', canBeList: true }
-          : { name, type: 'boolean' }
-      }
-      return isTested ? { name, type: 'text', isOptional: true } : { name, type: 'text' }
-    })
+    return [...this.found].map(([name, uses]) => this.withFields(variableType(name, uses)))
+  }
+
+  /** Attaches the names used inside a loop, or used only inside a section, as its items' fields. */
+  private withFields(variable: DetectedVariable): DetectedVariable {
+    const child = this.children.get(variable.name)
+    if (!child) return variable
+    if (variable.type === 'list') {
+      const itemFields = child.toList()
+      return itemFields.length > 0 ? { ...variable, itemFields } : variable
+    }
+    if (!variable.canBeList) return variable
+    // A name also used outside the section is template data whatever the section is given, so it
+    // stays a field of its own.
+    const sectionFields = child
+      .toList()
+      .filter((field) => (this.counts.get(field.name) ?? 0) <= (child.counts.get(field.name) ?? 0))
+    return sectionFields.length > 0 ? { ...variable, sectionFields } : variable
   }
 }
 
@@ -114,54 +163,102 @@ function collectLegacy(body: string, into: VariableCollector): void {
 const BLOCK_HELPERS = new Set(['if', 'unless', 'each', 'with'])
 
 /**
- * A block open: {{#if x}}, {{#unless x}}, {{#each x}}, {{#with x}} or a section {{#x}}.
- * Returns whether the block renders against the value it is given (#each, #with) rather than the
- * data around it. `into` is null when the block's own name belongs to an enclosing item.
+ * Where the names in a run of tags go. `collector` takes them as template data or as an item's
+ * fields, or is null when they get no input. `sections` are the enclosing sections that also
+ * record them, as the fields each item has when the section is given a list.
  */
-function collectBlockOpen(inner: string, into: VariableCollector | null): boolean {
+interface Scope {
+  collector: VariableCollector | null
+  sections: readonly VariableCollector[]
+  /** Inside an #each item, where a nested loop is out of reach. */
+  isItem: boolean
+  /** The item's block parameter (`as |member|`), whose `member.x` is the item's own `x`. */
+  alias?: string
+}
+
+/** An open block: the scope its tags read, and the scope around it that an else returns to. */
+interface OpenBlock {
+  scope: Scope
+  outer: Scope
+}
+
+/** A scope whose names get no input. */
+function hiddenScope(isItem: boolean): Scope {
+  return { collector: null, sections: [], isItem }
+}
+
+function record(scope: Scope, name: string, use: VariableUse): void {
+  if (scope.alias && name.startsWith(`${scope.alias}.`)) {
+    scope.collector?.add(name.slice(scope.alias.length + 1), use)
+  } else if (name !== scope.alias) {
+    scope.collector?.add(name, use)
+  }
+  for (const section of scope.sections) section.add(name, use)
+}
+
+/**
+ * A block open: {{#if x}}, {{#unless x}}, {{#each x}}, {{#with x}}, a section {{#x}} or an
+ * inverted section {{^x}}. Returns the scope the block's own tags read.
+ *
+ * Handlebars renders an #each or #with block against the value it is given, so the names inside an
+ * #each are its items' fields, and the names inside a #with get no input.
+ */
+function openBlock(inner: string, scope: Scope, isHandlebars: boolean): Scope {
   const tokens = inner.slice(1).trim().split(/\s+/)
   const helper = tokens[0]
 
   if (BLOCK_HELPERS.has(helper) && tokens.length > 1) {
     if (helper === 'if' || helper === 'unless') {
-      into?.add(tokens.at(-1) as string, 'tested')
-      return false
+      record(scope, tokens.at(-1) as string, 'tested')
+      return scope
     }
-    // #each loops over a list; #with takes a value rather than a condition, so it counts as
-    // printed. The value comes first; `as |item|` block parameters may follow it.
-    into?.add(tokens[1], helper === 'each' ? 'looped' : 'printed')
-    return true
+    // The value comes first; `as |item|` block parameters may follow it.
+    const name = tokens[1]
+    if (helper === 'with') {
+      // #with takes a value rather than a condition, so it counts as printed.
+      record(scope, name, 'printed')
+      return isHandlebars ? hiddenScope(scope.isItem) : scope
+    }
+    // A loop inside an item is out of reach: neither it nor its names get an input.
+    if (isHandlebars && scope.isItem) return hiddenScope(true)
+    record(scope, name, 'looped')
+    if (!isHandlebars) return scope
+    const alias = tokens[2] === 'as' ? tokens[3]?.replaceAll('|', '') : undefined
+    return { collector: scope.collector?.child(name) ?? null, sections: [], isItem: true, alias }
   }
 
   // A section {{#x}} / {{^x}}: the token itself is the variable, a condition or a list to loop over
-  into?.add(helper.replace(/^&/, ''), 'section')
-  return false
+  const name = helper.replace(/^&/, '')
+  record(scope, name, 'section')
+  // An inverted section renders only when the value is empty, so its names are never an item's.
+  const section = inner.startsWith('#') ? scope.collector?.child(name) : null
+  return section ? { ...scope, sections: [...scope.sections, section] } : scope
 }
 
 /** Plain interpolation, possibly a helper call: {{x}}, {{& x}}, {{formatDate x}}. */
-function collectInterpolation(inner: string, into: VariableCollector | null): void {
+function collectInterpolation(inner: string, scope: Scope): void {
   const tokens = inner.replace(/^&\s*/, '').split(/\s+/)
   if (tokens.length === 1) {
-    into?.add(tokens[0], 'printed')
+    record(scope, tokens[0], 'printed')
     return
   }
 
   // Helper invocation - treat the arguments as variables
   for (const token of tokens.slice(1)) {
-    into?.add(token.replace(/^&/, ''), 'printed')
+    record(scope, token.replace(/^&/, ''), 'printed')
   }
-}
-
-/** Where a tag's names go: nowhere when an enclosing block renders against its own item. */
-function targetFor(blocks: boolean[], into: VariableCollector): VariableCollector | null {
-  return blocks.includes(true) ? null : into
 }
 
 /**
  * A close tag or an else - {{/x}}, {{else}}, {{^}} or {{else if x}} - which changes the data the
  * tags after it read. Returns whether `inner` was one.
  */
-function applyBlockBoundary(inner: string, blocks: boolean[], into: VariableCollector): boolean {
+function applyBlockBoundary(
+  inner: string,
+  blocks: OpenBlock[],
+  root: Scope,
+  isHandlebars: boolean,
+): boolean {
   if (inner.startsWith('/')) {
     blocks.pop()
     return true
@@ -169,36 +266,38 @@ function applyBlockBoundary(inner: string, blocks: boolean[], into: VariableColl
   if (inner !== 'else' && inner !== '^' && !inner.startsWith('else ')) return false
 
   // An else branch renders against the outer data, as when an #each list is empty.
-  if (blocks.length > 0) blocks[blocks.length - 1] = false
+  const block = blocks.at(-1)
+  if (block) block.scope = block.outer
   // {{else if x}} continues the chain, so `x` is tested just as in the block it follows.
   const chained = inner.startsWith('else ') ? inner.slice('else '.length).trim() : ''
-  if (chained) collectBlockOpen(`#${chained}`, targetFor(blocks, into))
+  if (chained) openBlock(`#${chained}`, block?.scope ?? root, isHandlebars)
   return true
 }
 
 /**
  * Handlebars / Mustache / MJML syntax: {{ var }} and {{{ var }}}.
  *
- * Handlebars renders an #each or #with block against the item it is given, so names inside one
- * are the item's, not template data, and get no input. Mustache looks a name up through every
- * enclosing section, so it has no such scope and its names are always collected.
+ * Handlebars renders an #each or #with block against the value it is given, so names inside one
+ * are not template data: an #each's are its items' fields, and a #with's get no input. Mustache
+ * looks a name up through every enclosing section, so its names are always collected - and those
+ * used only inside a section are also kept as that section's fields, for when it is given a list.
  */
 function collectMustache(body: string, into: VariableCollector, isHandlebars: boolean): void {
-  // One entry per open block, innermost last: whether it renders against its own item.
-  const blocks: boolean[] = []
+  const root: Scope = { collector: into, sections: [], isItem: false }
+  // Open blocks, innermost last.
+  const blocks: OpenBlock[] = []
 
   for (const tag of mustacheTagContents(body)) {
     const inner = tag.trim()
     // Empty, a comment or a partial: no variable of its own.
     if (!inner || inner.startsWith('!') || inner.startsWith('>')) continue
-    if (applyBlockBoundary(inner, blocks, into)) continue
+    if (applyBlockBoundary(inner, blocks, root, isHandlebars)) continue
 
-    // A tag inside an item scope is still read, for the blocks it opens.
-    const target = targetFor(blocks, into)
+    const scope = blocks.at(-1)?.scope ?? root
     if (inner.startsWith('#') || inner.startsWith('^')) {
-      blocks.push(collectBlockOpen(inner, target) && isHandlebars)
+      blocks.push({ scope: openBlock(inner, scope, isHandlebars), outer: scope })
     } else {
-      collectInterpolation(inner, target)
+      collectInterpolation(inner, scope)
     }
   }
 }
