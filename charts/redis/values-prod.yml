@@ -1,21 +1,26 @@
 # Production environment overrides
 #
-# storageClass is empty so the field is omitted: PROD's volumeClaimTemplates
-# have no storageClassName, and that field is immutable, so setting it - even
-# to the class its PVCs already use - fails the upgrade.
+# storageClass is empty so the field is omitted and the PVCs land on the
+# cluster default, netapp-file-standard - which is what PROD's existing Redis
+# volumes already use. Setting it explicitly is also unsafe on the existing
+# master/replicas StatefulSets, where storageClassName is immutable.
 global:
   storageClass: ""
+# Kept for rollback: unused while Sentinel is enabled, but these are the
+# values the master/replicas StatefulSets come back with if Sentinel is reverted.
 master:
   persistence:
     size: 8Gi
     storageClass: ""
 replica:
-  replicaCount: 2
+  # Sentinel quorum is 2, so this must be 3: losing one node still leaves a
+  # quorum that can elect a new master. At 2 it could not.
+  replicaCount: 3
   persistence:
     size: 8Gi
     storageClass: ""
-# PROD stays on master/replicas until its own Sentinel cutover (CCP-6557).
-# The base profile (TEST) now enables Sentinel, and PROD inherits the base
-# unless it says otherwise, so this override is what keeps the two staged apart.
 sentinel:
-  enabled: false
+  enabled: true
+  persistence:
+    #-- sentinel keeps only its own small state here; cluster default class
+    storageClass: ""

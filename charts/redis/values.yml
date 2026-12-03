@@ -68,6 +68,10 @@ replica:
   # Sentinel needs 3 nodes: with quorum 2, losing one still leaves a
   # quorum that can elect a new master. 2 nodes cannot.
   replicaCount: 3
+  # `hard`, not the chart's default `soft`. Quorum only survives a host failure
+  # if the nodes are on different hosts, and `soft` is a preference the scheduler
+  # may ignore - PROD had the master and a replica on the same node under it.
+  podAntiAffinityPreset: hard
   # Under Sentinel the node PDB comes from `coalesce .Values.pdb .Values.replica.pdb`
   # (templates/sentinel/pdb.yaml) - master.pdb is NOT consulted. maxUnavailable: 1
   # keeps quorum (2 of 3) while still letting a node drain proceed.
