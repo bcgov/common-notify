@@ -107,6 +107,12 @@ replica:
 sentinel:
   enabled: true
   quorum: 2
+  # Chart default is 60000. Lowered because the redis liveness probe restarts a
+  # hung container in ~30s, so at 60s kubelet always won the race and Sentinel
+  # never promoted. 10s decides first and bounds an unplanned outage to ~10-15s.
+  # Safe to be this low here: the dataset is ~4MB, so a needless failover costs
+  # almost nothing. failoverTimeout and parallelSyncs stay at chart defaults.
+  downAfterMilliseconds: 10000
   podSecurityContext:
     enabled: true
     fsGroup: null
