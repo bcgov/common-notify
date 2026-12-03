@@ -63,8 +63,11 @@ $preview-gutter: $spacing-xl * 1.5;
   gap: $spacing-sm;
   width: 340px;
   flex-shrink: 0;
-  padding: $spacing-lg;
+  // The scrollbar's space is always reserved, so the fields keep one width whether or not the
+  // values overflow; the right padding gives back some of that space.
+  padding: $spacing-lg $spacing-sm $spacing-lg $spacing-lg;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-right: 1px solid $border-default;
 }
 
@@ -136,6 +139,151 @@ $preview-gutter: $spacing-xl * 1.5;
   display: flex;
   flex-direction: column;
   gap: $spacing-xs;
+
+  // The DS group stretches to fill its container; size it to its buttons, as events.scss and
+  // settings.scss do for their toggle groups.
+  .bcds-react-aria-ToggleButtonGroup {
+    width: fit-content;
+  }
+}
+
+.notification-preview__field {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+// The field's name with its List switch right beside it.
+.notification-preview__field-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-md;
+}
+
+// The design system's TextField label, for names it does not label itself.
+.notification-preview__field-label {
+  font: var(--typography-regular-small-body);
+  font-weight: 700;
+  color: var(--typography-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.notification-preview__field-required {
+  font-weight: 400;
+  color: var(--typography-color-secondary);
+  padding: 0 var(--layout-padding-xsmall);
+}
+
+.notification-preview__list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+// The count stepper, sized to its number rather than stretched across the pane.
+.notification-preview__list-count {
+  width: 140px;
+
+  .bcds-react-aria-NumberField {
+    align-self: auto;
+    max-width: 100%;
+  }
+
+  // The list's name, as bold as the names beside a List switch; "(required)" stays regular.
+  .bcds-react-aria-NumberField--Label {
+    font-weight: 700;
+  }
+
+  .bcds-react-aria-NumberField--Label.required {
+    font-weight: 400;
+  }
+}
+
+.notification-preview__list-items {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A numbered input per item, on a shaded row, with a Delete after it.
+.notification-preview__list-item {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  padding: $spacing-sm $spacing-xs $spacing-sm $spacing-sm;
+  border-radius: 4px;
+  background: $light-bg;
+
+  .notification-preview__field-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  // Fill the row. A bare <input> keeps a default width of about 20 characters, wider than the
+  // field here, so without these its white box spills past the field's border.
+  .bcds-react-aria-TextField {
+    width: 100%;
+  }
+
+  .bcds-react-aria-TextField--Input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+// An item of a list of objects: its number beside a column of fields, and its Delete below them.
+.notification-preview__list-item--group {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr);
+  align-items: start;
+
+  .notification-preview__list-delete {
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+
+.notification-preview__list-fields {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+// Room for a two-digit number. Every row has the same number and Delete widths, so the inputs line
+// up at one width.
+.notification-preview__list-number {
+  flex: 0 0 3ch;
+  font: var(--typography-regular-small-body);
+  font-weight: 700;
+  text-align: right;
+}
+
+.notification-preview__list-delete {
+  flex: 0 0 auto;
+
+  .bcds-react-aria-Button.small {
+    padding-left: 12px;
+    padding-right: 12px;
+    text-decoration: none;
+  }
+}
+
+.notification-preview__field-error {
+  margin: 0;
+  color: $danger-color;
+  font-size: $font-size-sm;
 }
 
 .notification-preview__data-footer {
