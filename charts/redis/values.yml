@@ -65,7 +65,16 @@ master:
     maxUnavailable: ""
 replica:
   shareProcessNamespace: true
-  replicaCount: 2
+  # Sentinel needs 3 nodes: with quorum 2, losing one still leaves a
+  # quorum that can elect a new master. 2 nodes cannot.
+  replicaCount: 3
+  # Under Sentinel the node PDB comes from `coalesce .Values.pdb .Values.replica.pdb`
+  # (templates/sentinel/pdb.yaml) - master.pdb is NOT consulted. maxUnavailable: 1
+  # keeps quorum (2 of 3) while still letting a node drain proceed.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   podSecurityContext:
     enabled: true
     fsGroup: null
@@ -92,7 +101,7 @@ replica:
       cpu: 500m
       memory: 1Gi
 sentinel:
-  enabled: false
+  enabled: true
   quorum: 2
   podSecurityContext:
     enabled: true

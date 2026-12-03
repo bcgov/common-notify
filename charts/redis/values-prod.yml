@@ -14,3 +14,8 @@ replica:
   persistence:
     size: 8Gi
     storageClass: ""
+# PROD stays on master/replicas until its own Sentinel cutover (CCP-6557).
+# The base profile (TEST) now enables Sentinel, and PROD inherits the base
+# unless it says otherwise, so this override is what keeps the two staged apart.
+sentinel:
+  enabled: false
