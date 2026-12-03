@@ -251,5 +251,42 @@ describe('template preview values', () => {
       })
       expect(isMissingPreviewValue(section[0], values, lists)).toBe(false)
     })
+
+    it("drops a list's own properties, so the list is still sent as an array", () => {
+      const looped: DetectedVariable[] = [
+        { name: 'notifications.length', type: 'boolean' },
+        { name: 'notifications', type: 'list', itemFields: [{ name: 'title', type: 'text' }] },
+        { name: 'notificationsCount', type: 'text' },
+      ]
+      expect(withListFields(looped, new Set()).map((v) => v.name)).toEqual([
+        'notifications',
+        'notificationsCount',
+      ])
+      const value = serializeItems([{ title: 'A' }])
+      expect(
+        previewRenderParams(looped, {
+          'notifications.length': 'true',
+          notifications: value,
+          notificationsCount: '1',
+        }),
+      ).toEqual({ notifications: [{ title: 'A' }], notificationsCount: '1' })
+    })
+
+    it("drops a switched section's own properties only while it is a list", () => {
+      const section: DetectedVariable[] = [
+        { name: 'people.length', type: 'boolean' },
+        { name: 'people', type: 'boolean', canBeList: true },
+        { name: 'order.id', type: 'text' },
+      ]
+      expect(withListFields(section, new Set()).map((v) => v.name)).toEqual([
+        'people.length',
+        'people',
+        'order.id',
+      ])
+      expect(withListFields(section, new Set(['people'])).map((v) => v.name)).toEqual([
+        'people',
+        'order.id',
+      ])
+    })
   })
 })

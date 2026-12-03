@@ -603,6 +603,20 @@ describe('TemplatesService', () => {
       )
     })
 
+    it('renders a Handlebars bare section given a list without top-level item fields', async () => {
+      const template: Template = {
+        ...mockTemplate,
+        subject: 'Static subject',
+        body: '{{#notifications}}{{title}};{{/notifications}}',
+      }
+
+      const result = await service.renderTemplateContent(template, {
+        notifications: [{ title: 'A' }, { title: 'B' }],
+      })
+
+      expect(result.body).toBe('A;B;')
+    })
+
     it('should not require Handlebars variables inside a false #if branch', async () => {
       const template: Template = {
         ...mockTemplate,

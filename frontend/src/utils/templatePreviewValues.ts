@@ -23,12 +23,16 @@ function itemFieldsOf(variable: DetectedVariable, listNames: ReadonlySet<string>
 /**
  * The fields to show once the List toggles are applied. A section switched to a list takes the
  * names used only inside it as its item fields, so they are no longer fields of their own.
+ *
+ * A list's own properties (`{{#if items.length}}`) are dropped too: the engine reads them from the
+ * list itself, and as fields they would be written first and replace the list with an object.
  */
 export function withListFields(
   variables: DetectedVariable[],
   listNames: ReadonlySet<string>,
 ): DetectedVariable[] {
   const moved = new Set<string>()
+  const lists = variables.filter((v) => isListField(v, listNames)).map((v) => `${v.name}.`)
   const shown = variables.map((variable) => {
     if (variable.itemFields || !listNames.has(variable.name) || !variable.sectionFields) {
       return variable
@@ -36,7 +40,10 @@ export function withListFields(
     for (const field of variable.sectionFields) moved.add(field.name)
     return { ...variable, itemFields: variable.sectionFields }
   })
-  return shown.filter((variable) => !moved.has(variable.name))
+  return shown.filter(
+    (variable) =>
+      !moved.has(variable.name) && !lists.some((prefix) => variable.name.startsWith(prefix)),
+  )
 }
 
 /** The fields whose List toggle is on, after one is switched. */
