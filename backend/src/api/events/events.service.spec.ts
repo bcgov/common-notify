@@ -273,7 +273,7 @@ describe('EventsService', () => {
       mockEventRepository.create.mockReturnValueOnce(buildEvent())
       mockEventRepository.save.mockRejectedValueOnce({
         code: '23505',
-        constraint: 'uq_notification_event_tenant_short_name',
+        constraint: 'uq_notification_event_tenant_event_type',
       })
       await expect(
         service.createEvent(tenantId, { name: 'New event', eventShortName: 'graduates-survey' }),

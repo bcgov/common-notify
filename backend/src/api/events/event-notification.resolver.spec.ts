@@ -74,8 +74,8 @@ describe('EventNotificationResolver', () => {
       expect(query.where).toMatchObject({ tenantId: 'tenant-id', isDeleted: false })
       const shortName = (query.where as any).eventShortName
       expect(shortName.objectLiteralParameters).toEqual({ eventShortName: 'permit-approved' })
-      expect(shortName.getSql('event.event_short_name')).toBe(
-        'LOWER(event.event_short_name) = :eventShortName',
+      expect(shortName.getSql('event.notification_event_type')).toBe(
+        'LOWER(event.notification_event_type) = :eventShortName',
       )
     })
 

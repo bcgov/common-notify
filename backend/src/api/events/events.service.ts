@@ -842,7 +842,7 @@ export class EventsService {
     } catch (error) {
       const pgError = error as { code?: string; constraint?: string }
       if (pgError?.code === PG_UNIQUE_VIOLATION) {
-        if (pgError.constraint === 'uq_notification_event_tenant_short_name') {
+        if (pgError.constraint === 'uq_notification_event_tenant_event_type') {
           throw this.shortNameConflict()
         }
         if (pgError.constraint === 'uq_notification_event_tenant_name') {
