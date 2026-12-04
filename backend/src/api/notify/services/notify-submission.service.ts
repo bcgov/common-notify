@@ -124,7 +124,15 @@ export class NotifySubmissionService {
 
       let eventId: string | undefined
       if (options.eventSend) {
-        eventId = (payload as { eventId?: string })?.eventId
+        const request = payload as NotifyEventTestSendRequest
+        eventId =
+          request.eventShortName !== undefined
+            ? await this.eventNotificationResolver.resolveEventId(
+                caller.tenantId,
+                request.eventShortName,
+              )
+            : request.eventId
+        payload = { ...request, eventId }
         // The resolver builds a new request from the event; the caller's priority goes on it.
         const priority = (payload as NotifyEventTestSendRequest).priority
         payload = {
