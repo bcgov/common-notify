@@ -20,7 +20,10 @@ import { EventNotificationResolver } from '../../events/event-notification.resol
 import { NotifySimpleRequest } from '../schemas/notify-simple-request'
 import type { ProcessedNotifySimpleRequest } from '../schemas/stored-notify-attachment'
 import type { NotifyEventTestSendRequest } from '../schemas/notify-event-send-request'
-import type { NotificationAcceptanceResponse } from '../schemas/notification-acceptance-response.dto'
+import {
+  statusUrlFor,
+  type NotificationAcceptanceResponse,
+} from '../schemas/notification-acceptance-response.dto'
 import { AttachmentProcessingService } from './attachment-processing.service'
 import { AttachmentValidationService } from './attachment-validation.service'
 import { LimitAlertNotificationService } from './limit-alert-notification.service'
@@ -244,6 +247,7 @@ export class NotifySubmissionService {
     const label = isSms ? 'SMS merge' : 'Email merge'
     const response = {
       notifyId: notificationRecord.id,
+      statusUrl: statusUrlFor(notificationRecord.id),
       templateId: channelPayload.content?.templateId,
       status: delayedSend ? NotificationStatus.SCHEDULED : NotificationStatus.ACCEPTED,
       channels: [channelName],
@@ -521,6 +525,7 @@ export class NotifySubmissionService {
 
     const response = {
       notifyId: notificationRecord.id,
+      statusUrl: statusUrlFor(notificationRecord.id),
       status: delayedSend ? NotificationStatus.SCHEDULED : NotificationStatus.ACCEPTED,
       channels: channels.length > 0 ? channels : ['email', 'sms', 'msgApp'],
       createdAt: notificationRecord.createdAt || new Date(),
@@ -799,6 +804,7 @@ function duplicateResponse(
 ): NotificationAcceptanceResponse {
   return {
     notifyId: original.notifyId,
+    statusUrl: statusUrlFor(original.notifyId),
     // A status code read back from the original's row.
     status: original.status as NotificationStatus,
     channels: original.channels?.length ? original.channels : requestedChannels,

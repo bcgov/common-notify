@@ -786,7 +786,9 @@ export class NotifyEventController {
   })
   @ApiResponse({
     status: 200,
-    description: "Preview: rendered content and the event's recipients, keyed by channel.",
+    description:
+      "Preview: rendered content and the event's recipients, keyed by channel, each an array " +
+      'with one entry per message.',
   })
   eventSend(
     @Req() req: any,

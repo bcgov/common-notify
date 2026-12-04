@@ -75,7 +75,8 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
       )
       const result = await this.previewService.render(request.tenant.id, resolved, resolved)
       http.getResponse().status(200)
-      return result
+      // One array entry per message, as the README documents for event previews.
+      return Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, [entry]]))
     }
 
     const emailOnly = bodyType === NotifyEmailChannel

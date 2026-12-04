@@ -473,10 +473,12 @@ describe('Notify preview HTTP pipeline', () => {
       }).expect(200)
 
       expect(response.body).toEqual({
-        email: {
-          recipients,
-          content: { subject: 'Hello Alice', body: 'Welcome Alice', bodyType: 'markdown' },
-        },
+        email: [
+          {
+            recipients,
+            content: { subject: 'Hello Alice', body: 'Welcome Alice', bodyType: 'markdown' },
+          },
+        ],
       })
       expect(resolver.resolveEventId).toHaveBeenCalledWith('tenant-1', 'permit-approved')
       expect(resolver.resolveSend).toHaveBeenCalledWith(
