@@ -1,6 +1,11 @@
 # Notify Service
 
-Event integration guide: [Event short names](docs/apis/event-short-names.md).
+Events have a tenant-unique `eventShortName`, such as `permit-approved`. Short names contain 1–64
+ASCII letters or digits separated by single hyphens and are stored in lowercase. Event Settings
+suggests a name on creation and provides a copy button for the saved value. Event sends and test
+sends accept exactly one of `eventId` or `eventShortName`; short-name lookup is case insensitive and
+uses the authenticated tenant. Deleted events' short names can be reused. Changing a short name
+requires callers to update their integrations.
 
 [![Merge](https://github.com/bcgov/common-notify/actions/workflows/merge.yml/badge.svg)](https://github.com/bcgov/common-notify/actions/workflows/merge.yml)
 [![Analysis](https://github.com/bcgov/common-notify/actions/workflows/analysis.yml/badge.svg)](https://github.com/bcgov/common-notify/actions/workflows/analysis.yml)
