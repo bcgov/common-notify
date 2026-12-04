@@ -11,7 +11,7 @@ import {
   ValidateIf,
 } from 'class-validator'
 import { Transform } from 'class-transformer'
-import { ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
 import { EventIdentifierValidator } from './validators/event-identifier.validator'
 import { IsValidMergeArray } from './validators/merge-array.validator'
 import { PriorityProperty } from './priority-property.decorator'
@@ -22,35 +22,8 @@ export const TEST_SEND_MAX_RECIPIENTS = 5
 /** The header row plus one row per recipient. */
 export const TEST_SEND_MAX_MERGE_ROWS = TEST_SEND_MAX_RECIPIENTS + 1
 
-@ApiSchema({
-  description:
-    'Send an event’s notification. The template, sender, header and recipients all come from ' +
-    'the event’s channel settings; only the values substituted into the template are supplied here.',
-})
-export class NotifyEventSendRequest {
-  @ApiPropertyOptional({
-    description:
-      'Event UUID. Supply exactly one of eventId or eventShortName; the tenant comes from authentication.',
-    format: 'uuid',
-    example: '550e8400-e29b-41d4-a716-446655440000',
-  })
-  @Validate(EventIdentifierValidator)
-  eventId?: string
-
-  @ApiPropertyOptional({
-    description:
-      'Tenant-scoped event short name, matched case insensitively. Supply instead of eventId.',
-    example: 'permit-approved',
-    maxLength: 64,
-    pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
-  })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsString()
-  @MaxLength(64)
-  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-  eventShortName?: string
-
+/** The values every event send supplies; the template and recipients come from the event. */
+abstract class NotifyEventSendValues {
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: true,
@@ -64,6 +37,60 @@ export class NotifyEventSendRequest {
   /** Queue priority. Defaults to normal, or low for a merge. */
   @PriorityProperty()
   priority?: NotificationPriority
+}
+
+@ApiSchema({
+  description:
+    'Send an event’s notification by its notification event type. The template, sender, header and ' +
+    'recipients all come from the event’s channel settings; only the values substituted into ' +
+    'the template are supplied here.',
+})
+export class NotifyEventApiSendRequest extends NotifyEventSendValues {
+  @ApiProperty({
+    description:
+      'Notification event type, matched case insensitively within the tenant the API key is bound to.',
+    example: 'permit-approved',
+    maxLength: 64,
+    pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
+    message: 'notificationEventType must contain letters or digits separated by single hyphens',
+  })
+  notificationEventType: string
+}
+
+@ApiSchema({
+  description:
+    'Send an event’s notification from the Notify UI. The template, sender, header and ' +
+    'recipients all come from the event’s channel settings; only the values substituted into ' +
+    'the template are supplied here.',
+})
+export class NotifyEventSendRequest extends NotifyEventSendValues {
+  @ApiPropertyOptional({
+    description:
+      'Event UUID. Supply exactly one of eventId or notificationEventType; the tenant comes from authentication.',
+    format: 'uuid',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  @Validate(EventIdentifierValidator)
+  eventId?: string
+
+  @ApiPropertyOptional({
+    description:
+      'Tenant-scoped notification event type, matched case insensitively. Supply instead of eventId.',
+    example: 'permit-approved',
+    maxLength: 64,
+    pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  notificationEventType?: string
 }
 
 @ApiSchema({

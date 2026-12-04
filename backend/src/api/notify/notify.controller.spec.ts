@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common'
 import { vi } from 'vitest'
 import request from 'supertest'
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import {
   NotifySimpleController,
   NotifySimpleFrontendController,
@@ -872,7 +873,7 @@ describe('Notify Controllers', () => {
           await request(app.getHttpServer())
             .post(`/api/v1/frontend/notifysimple/${route}`)
             .send({
-              eventShortName: '  Permit-Approved  ',
+              notificationEventType: '  Permit-Approved  ',
               ...(route.endsWith('test') && { to: ['test@example.com'] }),
             })
             .expect(202)
@@ -893,9 +894,9 @@ describe('Notify Controllers', () => {
 
         it.each([
           {},
-          { eventId, eventShortName: 'permit-approved' },
+          { eventId, notificationEventType: 'permit-approved' },
           { eventId: 'invalid' },
-          { eventShortName: 'invalid name' },
+          { notificationEventType: 'invalid name' },
         ])('rejects invalid event identifiers %j', async (body) => {
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
@@ -926,7 +927,10 @@ describe('Notify Controllers', () => {
 
           const response = await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event/test')
-            .send({ eventShortName: 'permit-approved', mergeArray: [['to'], ['test@example.com']] })
+            .send({
+              notificationEventType: 'permit-approved',
+              mergeArray: [['to'], ['test@example.com']],
+            })
             .expect(202)
 
           expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
@@ -935,6 +939,37 @@ describe('Notify Controllers', () => {
           expect(mockNotificationService.create).toHaveBeenCalledWith(
             expect.objectContaining({ eventId }),
           )
+        })
+
+        it('sends an event by short name through the API-key route, POST /api/v1/notifyevent', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'Permit-Approved', params: { firstName: 'Alice' } })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
+            'test-tenant-id',
+            'permit-approved',
+          )
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][1]).toBe(eventId)
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
+          expect(response.body.notifyId).toBeDefined()
+        })
+
+        it.each([
+          { params: { firstName: 'Alice' } },
+          { eventId },
+          { eventId, notificationEventType: 'permit-approved' },
+          { notificationEventType: 'invalid name' },
+        ])('rejects an API-key event send without a valid short name %j', async (body) => {
+          await request(app.getHttpServer()).post('/api/v1/notifyevent').send(body).expect(400)
+
+          expect(mockEventNotificationResolver.resolveEventId).not.toHaveBeenCalled()
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
         })
 
         it('still deduplicates a full event send', async () => {
@@ -951,7 +986,7 @@ describe('Notify Controllers', () => {
           mockNotificationDedupService.enabled = false
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
-            .send({ eventShortName: 'permit-approved' })
+            .send({ notificationEventType: 'permit-approved' })
             .expect(202)
           expect(mockNotificationService.create).toHaveBeenCalledWith(
             expect.objectContaining({ eventId }),
@@ -966,7 +1001,7 @@ describe('Notify Controllers', () => {
             )
             await request(app.getHttpServer())
               .post(`/api/v1/frontend/notifysimple/${route}`)
-              .send({ eventShortName: 'unavailable' })
+              .send({ notificationEventType: 'unavailable' })
               .expect(404)
             expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
             expect(mockEventNotificationResolver.resolveTestSend).not.toHaveBeenCalled()
@@ -2195,50 +2230,10 @@ describe('Notify Controllers', () => {
       expect(controller).toBeDefined()
     })
 
-    describe('POST /api/v1/notifyevent', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-      })
-
-      it('should return not implemented response', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-          .expect((res) => {
-            expect(res.body.error).toBe('Not implemented')
-          })
-      })
-    })
-
-    describe('POST /api/v1/notifyevent/preview', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent/preview')
-          .send({ template: 'test' })
-          .expect(501)
-      })
-    })
-
-    describe('GET /api/v1/notifyevent/types', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types').expect(501)
-      })
-
-      it('should accept query parameters', async () => {
-        return request(app.getHttpServer())
-          .get('/api/v1/notifyevent/types?limit=10&cursor=abc')
-          .expect(501)
-      })
-    })
-
-    describe('GET /api/v1/notifyevent/types/:eventTypeId', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types/event-123').expect(501)
-      })
+    it('is kept out of the published spec while events are experimental', () => {
+      const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build())
+      expect(doc.paths['/api/v1/notifysimple']).toBeDefined()
+      expect(doc.paths['/api/v1/notifyevent']).toBeUndefined()
     })
   })
 

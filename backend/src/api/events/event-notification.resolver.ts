@@ -62,13 +62,13 @@ export class EventNotificationResolver {
   ) {}
 
   /** Resolve only within the authenticated tenant; never expose another tenant's event. */
-  async resolveEventId(tenantId: string, eventShortName: string): Promise<string> {
+  async resolveEventId(tenantId: string, notificationEventType: string): Promise<string> {
     const event = await this.eventRepository.findOne({
       where: {
         tenantId,
         isDeleted: false,
-        eventShortName: Raw((column) => `LOWER(${column}) = :eventShortName`, {
-          eventShortName: eventShortName.trim().toLowerCase(),
+        notificationEventType: Raw((column) => `LOWER(${column}) = :notificationEventType`, {
+          notificationEventType: notificationEventType.trim().toLowerCase(),
         }),
       },
     })

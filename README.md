@@ -221,9 +221,9 @@ structured data including whether the failure is retryable.
 
 ## Preview before sending
 
-Each send endpoint has a corresponding `/preview` variant. Previews render the template with the
-provided parameters and return the final content without actually delivering anything — useful for
-confirmation screens or testing.
+Each send endpoint has a corresponding `?preview=true` query parameter. Previews render the template
+with the provided parameters and return the final content without actually delivering anything —
+useful for confirmation screens or testing.
 
 ## GC Notify API compatibility
 
@@ -318,24 +318,25 @@ POST to /api/v1/notifysimple
 ```json
 {
   "email": {
-    "recipients" : {
+    "recipients": {
       "to": ["me@example.com", "you@example.com"],
       "cc": ["copyto@example.com"],
       "bcc": ["blindcopyto@example.com"]
     },
-    "content" : {
+    "content": {
       "subject": "A really simple email",
       "body": "This is an example of how simple the API can be",
       "bodyType": "text"
     }
-  }
+  },
   "sms": {
-    "recipients" : {
+    "recipients": {
       "to": ["+17787001234"]
     },
-    "content" : {
+    "content": {
       "body": "This is an example of how simple the API can be",
-      "bodyType": "text"  }
+      "bodyType": "text"
+    }
   }
 }
 ```
@@ -363,17 +364,17 @@ POST to /api/v1/notifysimple/email
     "substitute-my-email": "me@example.com",
     "subject": "Sample subject",
     "body-part": "templating and parameter substitution"
-  }
-  "recipients" : {
+  },
+  "recipients": {
     "to": ["{{substitute-my-email}}", "you@example.com"],
     "cc": ["copyto@example.com"],
     "bcc": ["blindcopyto@example.com"]
-  }
+  },
   "content": {
     "subject": "{{subject}}",
     "body": "This is an example of {{body-part}}",
-    "renderer" : "handlebar"
-  },
+    "renderer": "handlebar"
+  }
 }
 ```
 
@@ -402,18 +403,17 @@ As per 2.1
 
 ```json
 {
-   "recipients" : {
-     "to": ["me@example.com", "you@example.com"],
-     "cc": ["copyto@example.com"],
-     "bcc": ["blindcopyto@example.com"]
+  "recipients": {
+    "to": ["me@example.com", "you@example.com"],
+    "cc": ["copyto@example.com"],
+    "bcc": ["blindcopyto@example.com"]
+  },
+  "content": {
+    "subject": "Sample subject",
+    "body": "This is an example of templating and parameter substitution",
+    "renderer": "handlebar"
   }
-   "content": {
-     "subject": "Sample subject",
-     "body": "This is an example of templating and parameter substitution",
-     "renderer" : "handlebar"
-    },
 }
-
 ```
 
 > [!NOTE]
@@ -452,12 +452,12 @@ following
     "substitute-my-email": "me@example.com",
     "subject": "Sample subject",
     "body-part": "templating and parameter substitution"
-  }
-  "recipients" : {
+  },
+  "recipients": {
     "to": ["me@example.com", "you@example.com"],
     "cc": ["copyto@example.com"],
     "bcc": ["blindcopyto@example.com"]
-  }
+  },
   "content": {
     "templateId": "<GUID>"
   }
@@ -539,9 +539,8 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
-> "subject" : "Notification of funding approval for {{program}}"
-> "body" : "Dear {{firstname}} {{lastname}} \n
-> Your funding to the amount of ${{amount}} for program {{program}} has been approved"
+>   "subject": "Notification of funding approval for {{program}}",
+>   "body": "Dear {{firstname}} {{lastname}} \nYour funding to the amount of ${{amount}} for program {{program}} has been approved"
 > }
 > ```
 >
@@ -549,7 +548,7 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
->   "message": "Hey {{firstname}} {{lastname}} You just got awarded ${{amount}} for {{program}}"
+>   "body": "Hey {{firstname}} {{lastname}} You just got awarded ${{amount}} for {{program}}"
 > }
 > ```
 >
@@ -557,7 +556,7 @@ POST to /api/v1/notifysimple/email
 > >
 > > - For SMS templates there is no subject.
 >
-> - Create a **Notification Event Type** called "funding-approved".
+> - Create a **Notification Event Type** called "funding-approval".
 > - Under **Email defaults**
 > - Add the **Funding Approved Email** template to the "**template**" field
 > - Add recipient "**{{emailaddress}}**" to the "**to**" field.
@@ -576,14 +575,15 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
-> "notificationEventType": "funding-approval",
-> "params": {
-> "firstname": "Lucky",
-> "lastname" : "Applicant",
-> "program" : "Small Business Development Fund",
-> "amount" : "1000",
-> "emailaddress":"lucky@me.com",
-> "phonenumber":"7787001234"
+>   "notificationEventType": "funding-approval",
+>   "params": {
+>     "firstname": "Lucky",
+>     "lastname": "Applicant",
+>     "program": "Small Business Development Fund",
+>     "amount": "1000",
+>     "emailaddress": "lucky@me.com",
+>     "phonenumber": "7787001234"
+>   }
 > }
 > ```
 >
@@ -610,32 +610,30 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
-> "email": [
-> {
-> "recipients": {
-> "to": ["lucky@me.com"],
-> "cc": ["fred@gov.bc.ca", "joan@gov.bc.ca"]
-> }
-> "content" : {
-> "subject" : "Nofication of funding approval for Small Business Development Fund",
-> "body": "Dear Lucky Applicant \n
-> Your funding to the amount of $1000 for program Small Business Development fund has been approved",
-> "bodyType": "text",
-> "encoding": "utf-8"
->
-> }
-> }
-> ],
-> "sms": [
-> {
-> "recipients" :{
-> "to": ["7787001234"]
-> }
-> "content" : {
-> "message": "Hey Lucky Applicant You just got awarded $1000 for Small Business Development fund"
-> }
-> }
-> ]
+>   "email": [
+>     {
+>       "recipients": {
+>         "to": ["lucky@me.com"],
+>         "cc": ["fred@gov.bc.ca", "joan@gov.bc.ca"]
+>       },
+>       "content": {
+>         "subject": "Nofication of funding approval for Small Business Development Fund",
+>         "body": "Dear Lucky Applicant \nYour funding to the amount of $1000 for program Small Business Development fund has been approved",
+>         "bodyType": "text",
+>         "encoding": "utf-8"
+>       }
+>     }
+>   ],
+>   "sms": [
+>     {
+>       "recipients": {
+>         "to": ["7787001234"]
+>       },
+>       "content": {
+>         "body": "Hey Lucky Applicant You just got awarded $1000 for Small Business Development fund"
+>       }
+>     }
+>   ]
 > }
 > ```
 >
@@ -662,18 +660,18 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
-> "notificationEventType": "funding-approval",
-> "params": {
-> "firstname": "Lucky",
-> "lastname" : "Applicant",
-> "program" : "Small Business Development Fund",
-> "amount" : "1000",
-> "emailaddress":"lucky@me.com",
-> "phonenumber":"7787001234"
-> }
-> "overrides" : {
-> "sms" :{}
-> }
+>   "notificationEventType": "funding-approval",
+>   "params": {
+>     "firstname": "Lucky",
+>     "lastname": "Applicant",
+>     "program": "Small Business Development Fund",
+>     "amount": "1000",
+>     "emailaddress": "lucky@me.com",
+>     "phonenumber": "7787001234"
+>   },
+>   "overrides": {
+>     "sms": {}
+>   }
 > }
 > ```
 >
@@ -689,25 +687,25 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
-> "notificationEventType": "funding-approval",
-> "params": {
-> "firstname": "Lucky",
-> "lastname" : "Applicant",
-> "program" : "Small Business Development Fund",
-> "amount" : "1000",
-> "emailaddress":"lucky@me.com",
-> "phonenumber":"7787001234"
-> }
-> "overrides" : {
-> "email" : {
-> "content": {
-> "template" : {
-> "templateId": "<guid>"
-> }
-> }
-> }
-> "sms" :{}
-> }
+>   "notificationEventType": "funding-approval",
+>   "params": {
+>     "firstname": "Lucky",
+>     "lastname": "Applicant",
+>     "program": "Small Business Development Fund",
+>     "amount": "1000",
+>     "emailaddress": "lucky@me.com",
+>     "phonenumber": "7787001234"
+>   },
+>   "overrides": {
+>     "email": {
+>       "content": {
+>         "template": {
+>           "templateId": "<guid>"
+>         }
+>       }
+>     },
+>     "sms": {}
+>   }
 > }
 > ```
 >
@@ -802,15 +800,16 @@ POST to /api/v1/notifysimple/email
 
 ```json
 {
-  "recipients" : {
-    "mergeArray": [ ["to", "firstname", "lastname"],
-                    ["fred@example.com", "Frederic", "Chopin" ].
-                    ["franz@me.com", "Franz", "Liszt"]
+  "recipients": {
+    "mergeArray": [
+      ["to", "firstname", "lastname"],
+      ["fred@example.com", "Frederic", "Chopin"],
+      ["franz@me.com", "Franz", "Liszt"]
     ]
   },
-  "content" : {
+  "content": {
     "subject": "Induction into composer hall of fame",
-    "body": "Dear {{firstname}} {{lastname))\n Congratulations on being inducted into the composer hall of fame !",
+    "body": "Dear {{firstname}} {{lastname}}\n Congratulations on being inducted into the composer hall of fame !",
     "bodyType": "text"
   }
 }
@@ -849,32 +848,30 @@ POST to /api/v1/notifysimple/email?preview=true
 **Response**
 
 ```json
-{
-  [
-    {
-      "recipients" : {
-        "to": ["fred@example.com"]
-      }
-      "content": {
-        "subject": "Induction into composer hall of fame",
-        "body": "Dear Frederic Chopin \n Congratulations on being inducted to the composer hall of fame",
-        "bodyType": "text",
-        "encoding": "utf-8"
-      }
+[
+  {
+    "recipients": {
+      "to": ["fred@example.com"]
     },
-    {
-      "recipients" : {
-        "to": ["franz@me.com"]
-      }
-      "content": {
-        "subject": "Induction into composer hall of fame",
-        "body": "Dear Franz Liszt \n Congratulations on being inducted to the composer hall of fame",
-        "bodyType": "text",
-        "encoding": "utf-8"
-      }
+    "content": {
+      "subject": "Induction into composer hall of fame",
+      "body": "Dear Frederic Chopin \n Congratulations on being inducted to the composer hall of fame",
+      "bodyType": "text",
+      "encoding": "utf-8"
     }
-  ]
-}
+  },
+  {
+    "recipients": {
+      "to": ["franz@me.com"]
+    },
+    "content": {
+      "subject": "Induction into composer hall of fame",
+      "body": "Dear Franz Liszt \n Congratulations on being inducted to the composer hall of fame",
+      "bodyType": "text",
+      "encoding": "utf-8"
+    }
+  }
+]
 ```
 
 ## 5. Services
@@ -967,20 +964,20 @@ POST to /api/v1/notifysimple/email?preview=true
 >
 > ```json
 > {
-> "msgApp": {
-> "recipients" : {
-> "MsgAppServiceId": ["3fa85f64-5717-4562-b3fc-2c963f66afa6"]
-> }
-> "content" : {
-> "subject": "New post from Notify",
-> "body": "This is a simple example of posting to a Teams channel with ID {{channelId}} and name {{channelName}}",
-> "bodyType": "text"
-> }
-> "params": {
-> "channelId" : "id1234",
-> "channelName": "Tech talk"
-> }
-> }
+>   "msgApp": {
+>     "recipients": {
+>       "MsgAppServiceId": ["3fa85f64-5717-4562-b3fc-2c963f66afa6"]
+>     },
+>     "content": {
+>       "subject": "New post from Notify",
+>       "body": "This is a simple example of posting to a Teams channel with ID {{channelId}} and name {{channelName}}",
+>       "bodyType": "text"
+>     },
+>     "params": {
+>       "channelId": "id1234",
+>       "channelName": "Tech talk"
+>     }
+>   }
 > }
 > ```
 >

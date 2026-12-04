@@ -229,7 +229,7 @@ const EditEvent: FC<EditEventProps> = ({
         <EventsTab
           values={{
             name: event.name,
-            eventShortName: event.eventShortName,
+            notificationEventType: event.notificationEventType,
             description: event.description,
           }}
           onSave={handleSave}

@@ -85,7 +85,7 @@ vi.mock('@/redux/utils/toastUtils', () => ({
 const event = (overrides: Partial<EventResponse> = {}): EventResponse => ({
   id: 'event-1',
   name: 'Permit renewal',
-  eventShortName: 'permit-renewal',
+  notificationEventType: 'permit-renewal',
   description: 'Sent when a permit is about to expire',
   channelCodes: [],
   status: EventStatus.DRAFT,
@@ -343,7 +343,7 @@ describe('EditEvent', () => {
       await waitFor(() =>
         expect(updateEvent).toHaveBeenCalledWith('event-1', {
           name: 'Permit renewal reminder',
-          eventShortName: 'permit-renewal',
+          notificationEventType: 'permit-renewal',
           description: 'Sent when a permit is about to expire',
         }),
       )
@@ -370,7 +370,9 @@ describe('EditEvent', () => {
 
     it('shows a duplicate short name beside the field and in a toast', async () => {
       vi.mocked(updateEvent).mockRejectedValue(
-        Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
+        Object.assign(new Error('Event Short Name already exists'), {
+          field: 'notificationEventType',
+        }),
       )
       renderPage()
       const field = await screen.findByRole('textbox', { name: /Short name/ })

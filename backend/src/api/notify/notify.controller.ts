@@ -1,11 +1,9 @@
 import {
   Controller,
   Post,
-  Get,
   Delete,
   Patch,
   Param,
-  Query,
   Body,
   HttpCode,
   Version,
@@ -32,6 +30,7 @@ import { NOTIFY_PREVIEW_BODY, NotifyPreviewInterceptor } from './notify-preview.
 import { NotifySimpleRequest } from './schemas/notify-simple-request'
 import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import {
+  NotifyEventApiSendRequest,
   NotifyEventSendRequest,
   NotifyEventTestSendRequest,
 } from './schemas/notify-event-send-request'
@@ -69,7 +68,7 @@ import {
 } from '../webhook/schemas/callback-registration.dto'
 
 // Send routes delegate to NotifySubmissionService, which owns dedup, limits, the safelist and
-// queueing. NotifyEventController and ChesEmailController are placeholders that return 501.
+// queueing. ChesEmailController is a placeholder that returns 501.
 //
 // Uses NotifyServiceGuard for service-to-service calls that require x-tenant-id header
 // and valid client_id + tenant_id mapping in the database.
@@ -735,40 +734,66 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Not implemented - every operation below returns 501 - so it is kept out of the published
-// spec until it does something. Remove this when the endpoints land.
+// Kept out of the published spec while events are experimental: the send and its preview are
+// live behind the EVENTS flag. Remove this when events are published.
 @ApiExcludeController()
+@ApiTags('Send')
+@ApiSecurity('api-key')
 @Controller('notifyevent')
 @UseGuards(NotifyServiceGuard)
 export class NotifyEventController {
-  constructor(private readonly notifyService: NotifyService) {}
+  constructor(private readonly submissionService: NotifySubmissionService) {}
 
+  /**
+   * Send an event notification. The API-key counterpart of
+   * NotifySimpleFrontendController.sendEventNotification: the template, sender, header and
+   * recipients all come from the event's active channel settings.
+   */
   @Version('1')
   @Post()
-  @HttpCode(501)
-  eventTypeSend(@Body() _body: any) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Post('preview')
-  @HttpCode(501)
-  eventTypePreview(@Body() _body: any) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Get('types')
-  @HttpCode(501)
-  listEventTypes(@Query('limit') _limit?: string, @Query('cursor') _cursor?: string) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Get('types/:eventTypeId')
-  @HttpCode(501)
-  getEventType(@Param('eventTypeId') _eventTypeId: string) {
-    return this.notifyService.notImplemented()
+  @HttpCode(202)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  @ApiOperation({ summary: 'Send or preview an event notification' })
+  @ApiBody({
+    type: NotifyEventApiSendRequest,
+    examples: {
+      send: {
+        summary: 'Send or preview an event',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Accepted for delivery.',
+    type: NotificationAcceptanceResponse,
+  })
+  @ApiResponse({ status: 400, description: 'Malformed request.' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  @SetMetadata(NOTIFY_PREVIEW_BODY, NotifyEventApiSendRequest)
+  @UseInterceptors(NotifyPreviewInterceptor)
+  @ApiQuery({
+    name: 'preview',
+    required: false,
+    type: Boolean,
+    description:
+      'set to true to enable a preview of what would be sent, including template rendering, parameter substitution and recipients. No messages are sent.',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      "Preview: rendered content and the event's recipients, keyed by channel, each an array " +
+      'with one entry per message.',
+  })
+  eventSend(
+    @Req() req: any,
+    @Body() body: NotifyEventApiSendRequest,
+  ): Promise<NotificationAcceptanceResponse> {
+    return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 }
 

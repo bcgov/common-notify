@@ -29,11 +29,11 @@ function toEventApiError(error: unknown, messages: EventApiMessages): Error {
   }
   if (status === STATUS_CODES.Conflict && messages.conflict) {
     const body = axiosError.response?.data as { code?: string; field?: string } | undefined
-    if (body?.code === 'EVENT_SHORT_NAME_EXISTS') {
+    if (body?.code === 'NOTIFICATION_EVENT_TYPE_EXISTS') {
       return Object.assign(new Error('Event Short Name already exists'), {
         status,
         code: body.code,
-        field: 'eventShortName',
+        field: 'notificationEventType',
       })
     }
     return Object.assign(new Error(messages.conflict), { status: STATUS_CODES.Conflict })
@@ -86,7 +86,7 @@ export interface EventSmsSettings {
 }
 
 export interface EventResponse {
-  eventShortName: string
+  notificationEventType: string
   /** Tenant-assigned sender; omitted when the SMS feature is disabled. */
   senderPhoneNumber?: string | null
   id: string
@@ -163,7 +163,7 @@ export async function getEventById(eventId: string): Promise<EventResponse> {
 }
 
 export interface CreateEventData {
-  eventShortName: string
+  notificationEventType: string
   name: string
   description: string
 }
