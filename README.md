@@ -221,9 +221,9 @@ structured data including whether the failure is retryable.
 
 ## Preview before sending
 
-Each send endpoint has a corresponding `/preview` variant. Previews render the template with the
-provided parameters and return the final content without actually delivering anything — useful for
-confirmation screens or testing.
+Each send endpoint has a corresponding `?preview=true` query parameter. Previews render the template
+with the provided parameters and return the final content without actually delivering anything —
+useful for confirmation screens or testing.
 
 ## GC Notify API compatibility
 
@@ -549,7 +549,7 @@ POST to /api/v1/notifysimple/email
 >
 > ```json
 > {
->   "message": "Hey {{firstname}} {{lastname}} You just got awarded ${{amount}} for {{program}}"
+>   "body": "Hey {{firstname}} {{lastname}} You just got awarded ${{amount}} for {{program}}"
 > }
 > ```
 >
@@ -557,7 +557,7 @@ POST to /api/v1/notifysimple/email
 > >
 > > - For SMS templates there is no subject.
 >
-> - Create a **Notification Event Type** called "funding-approved".
+> - Create a **Notification Event Type** called "funding-approval".
 > - Under **Email defaults**
 > - Add the **Funding Approved Email** template to the "**template**" field
 > - Add recipient "**{{emailaddress}}**" to the "**to**" field.
@@ -632,7 +632,7 @@ POST to /api/v1/notifysimple/email
 > "to": ["7787001234"]
 > }
 > "content" : {
-> "message": "Hey Lucky Applicant You just got awarded $1000 for Small Business Development fund"
+> "body": "Hey Lucky Applicant You just got awarded $1000 for Small Business Development fund"
 > }
 > }
 > ]
