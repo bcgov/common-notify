@@ -46,7 +46,8 @@ const EVENT_ID_PARAM = {
   name: 'eventId',
   format: 'uuid',
   example: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17',
-  description: 'Event ID.',
+  description:
+    'Event UUID. To look an event up by short name, use GET /api/v1/notifyevent/types/{shortName}.',
 }
 
 const UNAUTHORIZED_RESPONSE = { status: 401, description: 'Missing or invalid API key.' }
@@ -133,6 +134,7 @@ export class EventsController {
       basic: {
         summary: 'New event',
         value: {
+          eventShortName: 'permit-approved',
           name: 'Permit approved',
           description: 'Sent when a permit application is approved',
         },
@@ -142,7 +144,7 @@ export class EventsController {
   @ApiCreatedResponse({ description: 'The created event.', type: EventResponseDto })
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
-  @ApiResponse({ status: 409, description: 'Event name already in use.' })
+  @ApiResponse({ status: 409, description: 'Event name or short name already in use.' })
   async createEvent(
     @Req() req: express.Request,
     @Body() createEventDto: CreateEventDto,
@@ -171,13 +173,17 @@ export class EventsController {
         summary: 'Change the description',
         value: { description: 'Sent when a permit application is approved by a caseworker' },
       },
+      shortName: {
+        summary: 'Change the short name (callers sending by short name must update)',
+        value: { eventShortName: 'permit-approved-final' },
+      },
     },
   })
   @ApiOkResponse({ description: 'The updated event.', type: EventResponseDto })
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
-  @ApiResponse({ status: 409, description: 'Event name already in use.' })
+  @ApiResponse({ status: 409, description: 'Event name or short name already in use.' })
   async updateEvent(
     @Req() req: express.Request,
     @Param('eventId', new ParseUUIDPipe()) eventId: string,

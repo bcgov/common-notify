@@ -46,6 +46,7 @@ import { SmsSegmentService } from './services/sms-segment.service'
 import { NotificationDedupService } from './services/notification-dedup.service'
 import { NotifySubmissionService } from './services/notify-submission.service'
 import { EventNotificationResolver } from '../events/event-notification.resolver'
+import { EventsService } from '../events/events.service'
 import { UsagePeriodType } from '../../enum/usage-period-type.enum'
 
 // Mock AuthGuard to bypass authentication in tests
@@ -161,8 +162,14 @@ const mockNotificationDedupService = {
   claim: vi.fn(),
 }
 
+const mockEventsService = {
+  listEvents: vi.fn(),
+  getEvent: vi.fn(),
+}
+
 const mockEventNotificationResolver = {
   resolveEventId: vi.fn(),
+  resolveEventRef: vi.fn(),
   resolveSend: vi.fn(),
   resolveTestSend: vi.fn(),
 }
@@ -236,6 +243,7 @@ describe('Notify Controllers', () => {
         },
         { provide: NotificationDedupService, useValue: mockNotificationDedupService },
         { provide: EventNotificationResolver, useValue: mockEventNotificationResolver },
+        { provide: EventsService, useValue: mockEventsService },
         NotifySubmissionService,
       ],
     })
@@ -2225,20 +2233,53 @@ describe('Notify Controllers', () => {
     })
 
     describe('GET /api/v1/notifyevent/types', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types').expect(501)
-      })
+      it("lists the tenant's events with the same query as GET /events", async () => {
+        const page = { data: [{ id: 'event-1', eventShortName: 'permit-approved' }], total: 1 }
+        mockEventsService.listEvents.mockResolvedValue(page)
 
-      it('should accept query parameters', async () => {
-        return request(app.getHttpServer())
-          .get('/api/v1/notifyevent/types?limit=10&cursor=abc')
-          .expect(501)
+        const response = await request(app.getHttpServer())
+          .get('/api/v1/notifyevent/types?page=2&limit=5&search=permit&sort=name')
+          .expect(200)
+
+        expect(response.body).toEqual(page)
+        expect(mockEventsService.listEvents).toHaveBeenCalledWith(
+          'test-tenant-id',
+          expect.objectContaining({ page: 2, limit: 5 }),
+          'permit',
+          expect.any(Object),
+        )
       })
     })
 
     describe('GET /api/v1/notifyevent/types/:eventTypeId', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types/event-123').expect(501)
+      it.each(['9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17', 'permit-approved'])(
+        'returns the event for %s',
+        async (ref) => {
+          const event = { id: 'event-1', eventShortName: 'permit-approved' }
+          mockEventNotificationResolver.resolveEventRef.mockResolvedValue('event-1')
+          mockEventsService.getEvent.mockResolvedValue(event)
+
+          const response = await request(app.getHttpServer())
+            .get(`/api/v1/notifyevent/types/${ref}`)
+            .expect(200)
+
+          expect(response.body).toEqual(event)
+          expect(mockEventNotificationResolver.resolveEventRef).toHaveBeenCalledWith(
+            'test-tenant-id',
+            ref,
+          )
+          expect(mockEventsService.getEvent).toHaveBeenCalledWith('test-tenant-id', 'event-1')
+        },
+      )
+
+      it('passes a lookup error through without loading an event', async () => {
+        mockEventNotificationResolver.resolveEventRef.mockRejectedValue(
+          new BadRequestException('eventTypeId must be an event UUID or short name'),
+        )
+
+        await request(app.getHttpServer()).get('/api/v1/notifyevent/types/bad_ref').expect(400)
+
+        expect(mockEventsService.getEvent).not.toHaveBeenCalled()
       })
     })
   })

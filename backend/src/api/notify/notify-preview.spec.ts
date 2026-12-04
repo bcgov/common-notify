@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing'
 import {
   INestApplication,
+  NotFoundException,
   UnprocessableEntityException,
   ValidationPipe,
   VersioningType,
@@ -55,7 +56,7 @@ describe('Notify preview HTTP pipeline', () => {
   const queue = { add: vi.fn() }
   const usage = { recordUsage: vi.fn(), assertWithinLimits: vi.fn() }
   const safelist = { isEnforced: vi.fn(), findBlocked: vi.fn() }
-  const resolver = { resolveSend: vi.fn() }
+  const resolver = { resolveSend: vi.fn(), resolveEventId: vi.fn() }
   const sideEffects = [notification, details, queue, usage, safelist]
   const email = () => ({
     recipients: { to: ['Alice@example.com'], cc: ['copy@example.com'] },
@@ -479,13 +480,39 @@ describe('Notify preview HTTP pipeline', () => {
       expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
     })
 
-    it.each([{ params: { name: 'Alice' } }, { eventId: 'not-a-uuid' }])(
-      'rejects an invalid body before resolving the event (case %#)',
-      async (body) => {
-        await postEvent(body).expect(400)
-        expect(resolver.resolveSend).not.toHaveBeenCalled()
-      },
-    )
+    it('resolves an event short name before resolving the send', async () => {
+      resolver.resolveEventId.mockResolvedValue(eventId)
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
+      })
+
+      await postEvent({ eventShortName: 'Permit-Approved', params: { name: 'Alice' } }).expect(200)
+
+      expect(resolver.resolveEventId).toHaveBeenCalledWith('tenant-1', 'permit-approved')
+      expect(resolver.resolveSend).toHaveBeenCalledWith(
+        'tenant-1',
+        eventId,
+        { name: 'Alice' },
+        'cstar-tenant-1',
+      )
+    })
+
+    it('passes an unknown short name through as 404', async () => {
+      resolver.resolveEventId.mockRejectedValue(new NotFoundException('Event not found'))
+      await postEvent({ eventShortName: 'missing-event' }).expect(404)
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { params: { name: 'Alice' } },
+      { eventId: 'not-a-uuid' },
+      { eventId: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17', eventShortName: 'permit-approved' },
+    ])('rejects an invalid body before resolving the event (case %#)', async (body) => {
+      await postEvent(body).expect(400)
+      expect(resolver.resolveEventId).not.toHaveBeenCalled()
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
 
     it('passes a resolver error through unchanged', async () => {
       resolver.resolveSend.mockRejectedValue(
@@ -502,6 +529,17 @@ describe('Notify preview HTTP pipeline', () => {
       expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
   })
+
+  it.each(['/types', '/types/permit-approved'])(
+    'keeps the EVENTS feature guard active on GET /api/v1/notifyevent%s',
+    async (path) => {
+      flags.isEnabled.mockResolvedValue(false)
+      await request(app.getHttpServer())
+        .get(`/api/v1/notifyevent${path}`)
+        .set('x-credential-identifier', 'test-credential')
+        .expect(403)
+    },
+  )
 
   it('documents preview on all three routes', () => {
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build())

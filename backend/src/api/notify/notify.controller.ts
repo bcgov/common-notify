@@ -51,6 +51,13 @@ import { NotificationRequestDto } from '../notification/schemas/notification-req
 import { Roles } from '../../common/decorators/roles.decorator'
 import { CstarRole as CstarRoleEnum } from '../../enum/cstar-role.enum'
 import { WebhookService } from '../webhook/webhook.service'
+import { EventsService, eventListQueryConfig } from '../events/events.service'
+import { EventNotificationResolver } from '../events/event-notification.resolver'
+import { splitDerivedEventFilters } from '../events/event-list-filters'
+import { EventListQueryDto } from '../events/schemas/event-list-query.dto'
+import { EventResponseDto } from '../events/schemas/event-response.dto'
+import { PaginatedEventResponse } from '../events/schemas/paginated-event-response'
+import { parseListQuery } from '../../common/query/list-query.parser'
 import {
   ApiBody,
   ApiExcludeController,
@@ -69,7 +76,7 @@ import {
 } from '../webhook/schemas/callback-registration.dto'
 
 // Send routes delegate to NotifySubmissionService, which owns dedup, limits, the safelist and
-// queueing. NotifyEventController and ChesEmailController are placeholders that return 501.
+// queueing. ChesEmailController is a placeholder that returns 501.
 //
 // Uses NotifyServiceGuard for service-to-service calls that require x-tenant-id header
 // and valid client_id + tenant_id mapping in the database.
@@ -735,9 +742,8 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Kept out of the published spec while events are experimental: the send and its preview are
-// live behind the EVENTS flag, and types are not implemented yet (they return 501). Remove this
-// when events are published.
+// Kept out of the published spec while events are experimental: the send, its preview and the
+// types catalogue are live behind the EVENTS flag. Remove this when events are published.
 @ApiExcludeController()
 @ApiTags('Send')
 @ApiSecurity('api-key')
@@ -745,8 +751,9 @@ export class NotifySimpleFrontendController {
 @UseGuards(NotifyServiceGuard)
 export class NotifyEventController {
   constructor(
-    private readonly notifyService: NotifyService,
     private readonly submissionService: NotifySubmissionService,
+    private readonly eventsService: EventsService,
+    private readonly eventNotificationResolver: EventNotificationResolver,
   ) {}
 
   /**
@@ -759,12 +766,19 @@ export class NotifyEventController {
   @HttpCode(202)
   @UseGuards(FeatureFlagGuard)
   @FeatureFlag(FeatureFlagCode.EVENTS)
-  @ApiOperation({ summary: "Send an event's notification" })
+  @ApiOperation({ summary: "Send or preview an event's notification" })
   @ApiBody({
     type: NotifyEventSendRequest,
     examples: {
+      sendByShortName: {
+        summary: 'Send or preview an event by short name',
+        value: {
+          eventShortName: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+        },
+      },
       send: {
-        summary: 'Send an event',
+        summary: 'Send or preview an event by ID',
         value: {
           eventId: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17',
           params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
@@ -799,18 +813,70 @@ export class NotifyEventController {
     return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 
+  /**
+   * List the tenant's events (notification event types). Same query and response as
+   * GET /api/v1/events.
+   */
   @Version('1')
   @Get('types')
-  @HttpCode(501)
-  listEventTypes(@Query('limit') _limit?: string, @Query('cursor') _cursor?: string) {
-    return this.notifyService.notImplemented()
+  @HttpCode(200)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  @ApiOperation({ summary: 'List event types' })
+  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 15 })
+  @ApiQuery({ name: 'sort', required: false, type: String, example: '-updatedAt,name' })
+  @ApiQuery({
+    name: 'filter',
+    required: false,
+    type: String,
+    isArray: true,
+    example: ['channelCodes:in:EMAIL|SMS', 'status:in:DRAFT'],
+    description: 'Filters using field:operator:value. Repeat query param for multiple filters.',
+  })
+  @ApiQuery({ name: 'search', required: false, type: String, example: 'permit' })
+  @ApiResponse({ status: 200, description: 'A page of events.', type: PaginatedEventResponse })
+  @ApiResponse({ status: 400, description: 'Malformed request.' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  listEventTypes(
+    @Req() req: any,
+    @Query() query: EventListQueryDto,
+  ): Promise<PaginatedEventResponse> {
+    const tenant = req.tenant as Tenant
+    const { filter, derived } = splitDerivedEventFilters(query.filter)
+    const parsedQuery = parseListQuery({ ...query, filter }, eventListQueryConfig)
+    return this.eventsService.listEvents(tenant.id, parsedQuery, query.search, derived)
   }
 
+  /**
+   * Get one event (notification event type) by UUID or short name. Same response as
+   * GET /api/v1/events/{eventId}.
+   */
   @Version('1')
   @Get('types/:eventTypeId')
-  @HttpCode(501)
-  getEventType(@Param('eventTypeId') _eventTypeId: string) {
-    return this.notifyService.notImplemented()
+  @HttpCode(200)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  @ApiOperation({ summary: 'Get an event type' })
+  @ApiParam({
+    name: 'eventTypeId',
+    description: 'Event UUID or short name (short names match case insensitively).',
+    examples: {
+      shortName: { summary: 'Short name', value: 'permit-approved' },
+      uuid: { summary: 'UUID', value: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17' },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'The event.', type: EventResponseDto })
+  @ApiResponse({ status: 400, description: 'Not an event UUID or short name.' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  @ApiResponse({ status: 404, description: 'Event not found.' })
+  async getEventType(
+    @Req() req: any,
+    @Param('eventTypeId') eventTypeId: string,
+  ): Promise<EventResponseDto> {
+    const tenant = req.tenant as Tenant
+    const eventId = await this.eventNotificationResolver.resolveEventRef(tenant.id, eventTypeId)
+    return this.eventsService.getEvent(tenant.id, eventId)
   }
 }
 

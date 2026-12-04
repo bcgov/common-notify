@@ -62,10 +62,15 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
 
     if (bodyType === NotifyEventSendRequest) {
       // Resolve the event exactly as the send does, so the preview shows its real recipients.
-      const { eventId, params } = instance as NotifyEventSendRequest
+      const { eventId, eventShortName, params } = instance as NotifyEventSendRequest
+      // The validator guarantees exactly one of eventId or eventShortName.
+      const id =
+        eventShortName !== undefined
+          ? await this.eventNotificationResolver.resolveEventId(request.tenant.id, eventShortName)
+          : (eventId as string)
       const resolved = await this.eventNotificationResolver.resolveSend(
         request.tenant.id,
-        eventId,
+        id,
         params,
         request.tenant.externalId,
       )
