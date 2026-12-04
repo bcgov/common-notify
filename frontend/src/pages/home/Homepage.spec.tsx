@@ -13,6 +13,10 @@ vi.mock('@/config/featureFlags/useFeatureFlag', () => ({
   useFeatureFlag: vi.fn(),
 }))
 
+vi.mock('./sections/SetupTutorialCard', () => ({
+  SetupTutorialCard: () => <div>Setup tutorial</div>,
+}))
+
 vi.mock('./sections/NotificationTemplatesCard', () => ({
   NotificationTemplatesCard: () => <div>Templates card</div>,
 }))
@@ -36,6 +40,7 @@ describe('Homepage', () => {
     render(<Homepage />)
 
     expect(screen.getByRole('heading', { name: 'Air Quality Alert' })).toBeInTheDocument()
+    expect(screen.getByText('Setup tutorial')).toBeInTheDocument()
     expect(screen.getByText('Templates card')).toBeInTheDocument()
     expect(screen.getByText('Events card')).toBeInTheDocument()
     expect(screen.getByText('Status section')).toBeInTheDocument()

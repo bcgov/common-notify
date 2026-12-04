@@ -6,6 +6,7 @@ import { vi } from 'vitest'
 import { EventsService } from './events.service'
 import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 import { SmsNumbersService } from '../sms-numbers/sms-numbers.service'
 import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
@@ -117,6 +118,7 @@ describe('EventsService', () => {
   const mockSmsNumbersService = { resolveSenderNumber: vi.fn() }
   const mockFeatureFlagService = { getFlagsForTenant: vi.fn() }
   const mockTenantSettingsService = { findByTenantId: vi.fn() }
+  const mockTenantTutorialService = { recordStep: vi.fn() }
 
   const mockConfigurationRepository = {
     findOne: vi.fn(),
@@ -174,6 +176,7 @@ describe('EventsService', () => {
         EventsService,
         { provide: FeatureFlagService, useValue: mockFeatureFlagService },
         { provide: TenantSettingsService, useValue: mockTenantSettingsService },
+        { provide: TenantTutorialService, useValue: mockTenantTutorialService },
         { provide: SmsNumbersService, useValue: mockSmsNumbersService },
         PhoneNumberService,
         { provide: getRepositoryToken(NotifyEvent), useValue: mockEventRepository },
@@ -269,6 +272,11 @@ describe('EventsService', () => {
       expect(result.channelCodes).toEqual([])
       expect(result.emailSettings).toBeNull()
       expect(result.smsSettings).toBeNull()
+      expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
+        tenantId,
+        'eventCreated',
+        'user-guid',
+      )
     })
 
     it('rejects a name already taken by another live event', async () => {
@@ -278,6 +286,7 @@ describe('EventsService', () => {
         service.createEvent(tenantId, { name: 'Graduates Outcome Survey' }),
       ).rejects.toThrow(ConflictException)
       expect(mockEventRepository.save).not.toHaveBeenCalled()
+      expect(mockTenantTutorialService.recordStep).not.toHaveBeenCalled()
     })
 
     it('maps a lost race on uq_notification_event_tenant_name to the same conflict', async () => {

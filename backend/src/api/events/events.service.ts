@@ -36,6 +36,7 @@ import { CstarGroupListResponseDto } from './schemas/cstar-group-response.dto'
 import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 import { INTERNATIONAL_SMS_HINT } from '../notification/notification.service'
 
 /**
@@ -127,6 +128,7 @@ export class EventsService {
     private readonly smsNumbersService: SmsNumbersService,
     private readonly featureFlagService: FeatureFlagService,
     private readonly tenantSettingsService: TenantSettingsService,
+    private readonly tenantTutorialService: TenantTutorialService,
   ) {}
 
   /**
@@ -271,6 +273,8 @@ export class EventsService {
       }),
       name,
     )
+
+    await this.tenantTutorialService.recordStep(tenantId, 'eventCreated', userId)
 
     return this.toResponseDto(event)
   }

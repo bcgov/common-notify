@@ -10,6 +10,8 @@ import SafelistSection from './SafelistSection'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import { fetchSettings } from '@/redux/thunks/settings.thunks'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
+import { useCstarRoles } from '@/hooks/useCstarRoles'
+import { completeTutorialSteps } from '@/api/tutorial.api'
 import '@/scss/components/settings.scss'
 
 type SettingsTab = 'tenant' | 'email' | 'sms' | 'usage' | 'safelist'
@@ -23,6 +25,14 @@ const Settings: FC = () => {
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [prevTenantId, setPrevTenantId] = useState(tenantId)
+  const { canEdit } = useCstarRoles()
+
+  // Visiting Settings completes the Homepage checklist's "Set up your tenant" step. Viewers are
+  // not shown the checklist. A failure is ignored: the step can still be ticked by hand.
+  useEffect(() => {
+    if (!tenantId || !canEdit) return
+    completeTutorialSteps({ tenantSettingsVisited: true }).catch(() => {})
+  }, [tenantId, canEdit])
 
   // Reset the loaded/error state synchronously during render when the tenant changes,
   // ahead of the fetch effect below.

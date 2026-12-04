@@ -3,7 +3,7 @@
 .content-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: $spacing-md;
+  gap: $spacing-lg;
   width: 100%;
 }
 
@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   gap: $spacing-md;
-  padding: $spacing-md;
+  padding: $spacing-lg;
   border: 1px solid $border-default;
   background-color: $white;
 

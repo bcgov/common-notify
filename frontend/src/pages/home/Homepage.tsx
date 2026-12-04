@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { useAppSelector } from '@/redux/hooks'
 import PageHeading from '@/components/PageHeading'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
+import { SetupTutorialCard } from './sections/SetupTutorialCard'
 import { NotificationTemplatesCard } from './sections/NotificationTemplatesCard'
 import { NotificationEventsCard } from './sections/NotificationEventsCard'
 import { NotificationStatusSection } from '../dashboard/sections/NotificationStatusSection'
@@ -14,6 +15,8 @@ const Homepage: FC = () => {
   return (
     <div className="page">
       <PageHeading title={selectedTenant ? selectedTenant.name : 'Homepage'} />
+
+      <SetupTutorialCard />
 
       <div className="content-card-grid">
         <NotificationTemplatesCard />

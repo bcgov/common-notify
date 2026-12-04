@@ -2,8 +2,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Settings from './Settings'
 import { fetchSettings } from '@/redux/thunks/settings.thunks'
+import { completeTutorialSteps } from '@/api/tutorial.api'
 
 const dispatchMock = vi.fn()
+let canEdit = false
+
+vi.mock('@/hooks/useCstarRoles', () => ({
+  useCstarRoles: () => ({ canEdit }),
+}))
+
+vi.mock('@/api/tutorial.api', () => ({
+  completeTutorialSteps: vi.fn(() => Promise.resolve()),
+}))
 const tenantMounts = vi.fn()
 const usageMounts = vi.fn()
 
@@ -80,8 +90,24 @@ function deferred() {
 describe('Settings page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    canEdit = false
     state = { tenant: { selectedTenant: tenant('tenant-1', 'Tenant One') } }
     dispatchMock.mockImplementation(() => ({ unwrap: () => Promise.resolve(null) }))
+  })
+
+  it("completes the Homepage checklist's tenant step for an editor", async () => {
+    canEdit = true
+    render(<Settings />)
+
+    await screen.findByText('tenant section')
+    expect(completeTutorialSteps).toHaveBeenCalledWith({ tenantSettingsVisited: true })
+  })
+
+  it('leaves the checklist alone for a read-only user', async () => {
+    render(<Settings />)
+
+    await screen.findByText('tenant section')
+    expect(completeTutorialSteps).not.toHaveBeenCalled()
   })
 
   it('fetches settings once for the selected tenant', async () => {
