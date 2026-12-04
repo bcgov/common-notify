@@ -171,19 +171,6 @@ routes:
     path_handling: v0
     request_buffering: true
     response_buffering: true
-  - name: ${ROUTE_PREFIX}notify-event-types
-    tags: [${CONFIG_TAG}]
-    hosts:
-      - ${GATEWAY_HOSTNAME}
-    paths:
-      - ${PATH_PREFIX}/api/v1/notifyevent/types
-    methods:
-      - GET
-    strip_path: true
-    https_redirect_status_code: 426
-    path_handling: v0
-    request_buffering: true
-    response_buffering: true
   - name: ${ROUTE_PREFIX}notify-callbacks
     tags: [${CONFIG_TAG}]
     hosts:
@@ -880,8 +867,8 @@ routes:
     response_buffering: true
 
   # /api/v1/events (service variant - API key)
-  # Prefix match, like the templates route, so it also covers /:eventId and its
-  # /channels/{email,sms}[/deactivate] sub-routes.
+  # Prefix match, like the templates route, so it also covers /:eventShortName and its
+  # /channels/{email,sms} sub-routes (POST replaces, PATCH updates partially).
   - name: ${ROUTE_PREFIX}events
     tags: [${CONFIG_TAG}]
     hosts:
@@ -1388,27 +1375,6 @@ plugins:
     tags: [${CONFIG_TAG}]
     enabled: true
     route: ${ROUTE_PREFIX}notify-event
-    config: *rateLimitConfig
-  - name: key-auth
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
-    config: *keyAuthConfig
-
-  # X-Consumer-Groups header shim - see &aclHeaderConfig for details
-  - name: acl
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
-    config: *aclHeaderConfig
-
-  # Rate limiting (per API key) - see &rateLimitConfig for details
-  - name: rate-limiting
-    tags: [${CONFIG_TAG}]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
     config: *rateLimitConfig
   - name: key-auth
     tags: [${CONFIG_TAG}]

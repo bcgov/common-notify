@@ -91,31 +91,6 @@ describe('EventNotificationResolver', () => {
     )
   })
 
-  describe('resolveEventRef', () => {
-    it('returns a UUID unchanged without a lookup', async () => {
-      const id = '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17'
-      expect(await resolver.resolveEventRef('tenant-id', id)).toBe(id)
-      expect(eventRepository.findOne).not.toHaveBeenCalled()
-    })
-
-    it('resolves a short name within the tenant', async () => {
-      vi.mocked(eventRepository.findOne).mockResolvedValue({ id: 'event-id' } as NotifyEvent)
-      expect(await resolver.resolveEventRef('tenant-id', 'Permit-Approved')).toBe('event-id')
-      const query = vi.mocked(eventRepository.findOne).mock.calls[0][0]
-      expect(query.where).toMatchObject({ tenantId: 'tenant-id', isDeleted: false })
-    })
-
-    it.each(['bad_ref', 'double--hyphen', '-leading', 'a'.repeat(65)])(
-      'rejects %s as 400 without a lookup',
-      async (ref) => {
-        await expect(resolver.resolveEventRef('tenant-id', ref)).rejects.toMatchObject({
-          status: 400,
-        })
-        expect(eventRepository.findOne).not.toHaveBeenCalled()
-      },
-    )
-  })
-
   describe('resolveSend', () => {
     it("builds a request from the event's template and addresses", async () => {
       vi.mocked(eventRepository.findOne).mockResolvedValue(

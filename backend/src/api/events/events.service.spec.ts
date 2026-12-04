@@ -1716,6 +1716,158 @@ describe('EventsService', () => {
     })
   })
 
+  describe('patchEmailChannelSetting', () => {
+    const storedEmail = () =>
+      ({
+        id: settingId,
+        channelCode: NotificationChannel.EMAIL,
+        active: true,
+        senderEmail: 'sender@gov.bc.ca',
+        templateId,
+        useCustomHeader: true,
+        headerLogoId: null,
+        headerTitle: 'Ministry of Education',
+        isDeleted: false,
+        recipients: [
+          buildRecipient(EventRecipientKind.TO, 'to@example.com'),
+          buildRecipient(EventRecipientKind.CC, 'cc@example.com'),
+          buildRecipient(EventRecipientKind.CC, 'gone@example.com', { isDeleted: true }),
+        ],
+        cstarGroups: [
+          { kind: EventRecipientKind.TO, cstarGroupId: 'group-1', isDeleted: false },
+          { kind: EventRecipientKind.BCC, cstarGroupId: 'group-2', isDeleted: true },
+        ],
+      }) as unknown as EventChannelSetting
+
+    let save: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      save = vi.spyOn(service, 'updateEmailChannelSetting').mockResolvedValue({} as any)
+    })
+
+    it('keeps every stored value the patch omits', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
+      const cstar = { tenantId: 'cstar-tenant' }
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { active: false }, 'user', cstar)
+
+      expect(save).toHaveBeenCalledWith(
+        tenantId,
+        eventId,
+        {
+          active: false,
+          senderEmail: 'sender@gov.bc.ca',
+          templateId,
+          to: ['to@example.com'],
+          cc: ['cc@example.com'],
+          bcc: [],
+          cstarGroupIdsTo: ['group-1'],
+          cstarGroupIdsCc: [],
+          cstarGroupIdsBcc: [],
+          useCustomHeader: true,
+          headerLogoId: null,
+          headerTitle: 'Ministry of Education',
+        },
+        'user',
+        cstar,
+      )
+    })
+
+    it('replaces sent lists and clears values sent as null or []', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
+
+      await service.patchEmailChannelSetting(tenantId, eventId, {
+        templateId: null,
+        cc: ['new@example.com'],
+        cstarGroupIdsTo: [],
+        headerTitle: null,
+      })
+
+      expect(save.mock.calls[0][2]).toEqual(
+        expect.objectContaining({
+          active: true,
+          templateId: null,
+          to: ['to@example.com'],
+          cc: ['new@example.com'],
+          cstarGroupIdsTo: [],
+          headerTitle: null,
+        }),
+      )
+    })
+
+    it('starts from empty settings when the event has no email channel yet', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { to: ['a@example.com'] })
+
+      expect(save.mock.calls[0][2]).toEqual({
+        active: false,
+        senderEmail: null,
+        templateId: null,
+        to: ['a@example.com'],
+        cc: [],
+        bcc: [],
+        cstarGroupIdsTo: [],
+        cstarGroupIdsCc: [],
+        cstarGroupIdsBcc: [],
+        useCustomHeader: false,
+        headerLogoId: null,
+        headerTitle: null,
+      })
+    })
+
+    it('returns 404 without saving when the event is not in the tenant', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(null)
+
+      await expect(
+        service.patchEmailChannelSetting(tenantId, eventId, { active: false }),
+      ).rejects.toThrow(NotFoundException)
+      expect(save).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('patchSmsChannelSetting', () => {
+    let save: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      save = vi.spyOn(service, 'updateSmsChannelSetting').mockResolvedValue({} as any)
+    })
+
+    it('keeps the stored template and recipients the patch omits', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(
+        buildEvent([
+          {
+            id: settingId,
+            channelCode: NotificationChannel.SMS,
+            active: true,
+            templateId,
+            isDeleted: false,
+            recipients: [
+              buildRecipient(EventRecipientKind.TO, '+12505550123', {
+                channelCode: NotificationChannel.SMS,
+              }),
+            ],
+          },
+        ]),
+      )
+
+      await service.patchSmsChannelSetting(tenantId, eventId, { active: false }, 'user')
+
+      expect(save).toHaveBeenCalledWith(
+        tenantId,
+        eventId,
+        { active: false, templateId, to: ['+12505550123'] },
+        'user',
+      )
+    })
+
+    it('starts from empty settings when the event has no SMS channel yet', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+
+      await service.patchSmsChannelSetting(tenantId, eventId, { templateId })
+
+      expect(save.mock.calls[0][2]).toEqual({ active: false, templateId, to: [] })
+    })
+  })
+
   describe('deactivateEmailChannel', () => {
     it('switches the channel off, leaving its settings in place', async () => {
       const existing = {

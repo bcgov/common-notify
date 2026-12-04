@@ -12,14 +12,14 @@ import { validate } from 'class-validator'
 import { from, Observable } from 'rxjs'
 import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import { NotifySimpleRequest } from './schemas/notify-simple-request'
-import { NotifyEventSendRequest } from './schemas/notify-event-send-request'
+import { NotifyEventApiSendRequest } from './schemas/notify-event-send-request'
 import { NotifyPreviewService } from './services/notify-preview.service'
 import { EventNotificationResolver } from '../events/event-notification.resolver'
 
 type PreviewBody =
   | typeof NotifySimpleRequest
   | typeof NotifyEmailChannel
-  | typeof NotifyEventSendRequest
+  | typeof NotifyEventApiSendRequest
 
 export const NOTIFY_PREVIEW_BODY = 'notifyPreviewBody'
 
@@ -50,7 +50,7 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
     // Match the global ValidationPipe options and exception factory; the global filter
     // then produces the same fieldErrors/errors envelope as an ordinary send.
     const instance = plainToInstance<
-      NotifySimpleRequest | NotifyEmailChannel | NotifyEventSendRequest,
+      NotifySimpleRequest | NotifyEmailChannel | NotifyEventApiSendRequest,
       object
     >(bodyType, body)
     const errors = await validate(instance, {
@@ -60,14 +60,13 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
     })
     if (errors.length) throw this.validationException(errors)
 
-    if (bodyType === NotifyEventSendRequest) {
+    if (bodyType === NotifyEventApiSendRequest) {
       // Resolve the event exactly as the send does, so the preview shows its real recipients.
-      const { eventId, eventShortName, params } = instance as NotifyEventSendRequest
-      // The validator guarantees exactly one of eventId or eventShortName.
-      const id =
-        eventShortName !== undefined
-          ? await this.eventNotificationResolver.resolveEventId(request.tenant.id, eventShortName)
-          : (eventId as string)
+      const { eventShortName, params } = instance as NotifyEventApiSendRequest
+      const id = await this.eventNotificationResolver.resolveEventId(
+        request.tenant.id,
+        eventShortName,
+      )
       const resolved = await this.eventNotificationResolver.resolveSend(
         request.tenant.id,
         id,

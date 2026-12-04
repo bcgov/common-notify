@@ -4,7 +4,6 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -38,16 +37,20 @@ import { CreateEventDto } from './schemas/create-event.dto'
 import { UpdateEventDto } from './schemas/update-event.dto'
 import { UpdateEmailChannelSettingDto } from './schemas/update-email-channel-setting.dto'
 import { UpdateSmsChannelSettingDto } from './schemas/update-sms-channel-setting.dto'
+import {
+  PatchEmailChannelSettingDto,
+  PatchSmsChannelSettingDto,
+} from './schemas/patch-channel-setting.dto'
 import { EventResponseDto } from './schemas/event-response.dto'
 import { EventListQueryDto } from './schemas/event-list-query.dto'
 import { PaginatedEventResponse } from './schemas/paginated-event-response'
+import { EventNotificationResolver } from './event-notification.resolver'
+import { ParseEventShortNamePipe } from './pipes/parse-event-short-name.pipe'
 
-const EVENT_ID_PARAM = {
-  name: 'eventId',
-  format: 'uuid',
-  example: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17',
-  description:
-    'Event UUID. To look an event up by short name, use GET /api/v1/notifyevent/types/{shortName}.',
+const EVENT_SHORT_NAME_PARAM = {
+  name: 'eventShortName',
+  example: 'permit-approved',
+  description: "Event short name, matched case insensitively within the API key's tenant.",
 }
 
 const UNAUTHORIZED_RESPONSE = { status: 401, description: 'Missing or invalid API key.' }
@@ -61,14 +64,18 @@ const NOT_FOUND_RESPONSE = { status: 404, description: 'No such event for this t
  *
  * Gated by a feature flag for now.
  */
-@ApiExcludeController()
+// TEMP: re-enable before merging
+// @ApiExcludeController()
 @ApiTags('Events')
 @ApiSecurity('api-key')
 @Controller('events')
 @UseGuards(NotifyServiceGuard, FeatureFlagGuard)
 @FeatureFlag(FeatureFlagCode.EVENTS)
 export class EventsController {
-  constructor(private readonly eventsService: EventsService) {}
+  constructor(
+    private readonly eventsService: EventsService,
+    private readonly eventNotificationResolver: EventNotificationResolver,
+  ) {}
 
   /**
    * List events for the tenant
@@ -85,10 +92,17 @@ export class EventsController {
     required: false,
     type: String,
     isArray: true,
-    example: ['channelCodes:in:EMAIL|SMS', 'status:in:DRAFT'],
-    description: 'Filters using field:operator:value. Repeat query param for multiple filters.',
+    description:
+      'Filters using field:operator:value, e.g. channelCodes:in:EMAIL|SMS or status:in:DRAFT. ' +
+      'Repeat query param for multiple filters.',
   })
-  @ApiQuery({ name: 'search', required: false, type: String, example: 'permit' })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    example: 'permit',
+    description: 'Case-insensitive match on name or description.',
+  })
   @ApiOkResponse({ type: PaginatedEventResponse })
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
@@ -103,21 +117,22 @@ export class EventsController {
   }
 
   /**
-   * Get a specific event by ID
+   * Get a specific event by short name
    */
   @Version('1')
-  @Get(':eventId')
+  @Get(':eventShortName')
   @HttpCode(200)
   @ApiOperation({ summary: 'Get an event' })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
   @ApiOkResponse({ description: 'The event.', type: EventResponseDto })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
   async getEvent(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     return this.eventsService.getEvent(tenant.id, eventId)
   }
 
@@ -158,10 +173,10 @@ export class EventsController {
    * Update an existing event
    */
   @Version('1')
-  @Patch(':eventId')
+  @Patch(':eventShortName')
   @HttpCode(200)
   @ApiOperation({ summary: 'Update an event' })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
   @ApiBody({
     type: UpdateEventDto,
     examples: {
@@ -186,22 +201,28 @@ export class EventsController {
   @ApiResponse({ status: 409, description: 'Event name or short name already in use.' })
   async updateEvent(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
     @Body() updateEventDto: UpdateEventDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     const user = JwtUserExtractor.extractUser(req)
     return this.eventsService.updateEvent(tenant.id, eventId, updateEventDto, user)
   }
 
   /**
-   * Update an event's email channel settings
+   * Replace an event's email channel settings
    */
   @Version('1')
-  @Post(':eventId/channels/email')
+  @Post(':eventShortName/channels/email')
   @HttpCode(200)
-  @ApiOperation({ summary: "Update an event's email channel settings" })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiOperation({
+    summary: "Replace an event's email channel settings",
+    description:
+      'Replaces every setting on the channel: anything omitted is cleared. Use PATCH to change ' +
+      'individual fields.',
+  })
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
   @ApiBody({
     type: UpdateEmailChannelSettingDto,
     examples: {
@@ -252,10 +273,11 @@ export class EventsController {
   @ApiResponse(NOT_FOUND_RESPONSE)
   async updateEmailChannelSetting(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
     @Body() updateDto: UpdateEmailChannelSettingDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     const user = JwtUserExtractor.extractUser(req)
     // No authHeader: an API-key caller has no CSTAR user token, so the service checks any
     // submitted group IDs against the tenant's groups as Notify's CSTAR service account.
@@ -265,33 +287,70 @@ export class EventsController {
   }
 
   /**
-   * Switch an event's email channel off
+   * Partially update an event's email channel settings
    */
   @Version('1')
-  @Post(':eventId/channels/email/deactivate')
+  @Patch(':eventShortName/channels/email')
   @HttpCode(200)
-  @ApiOperation({ summary: "Switch an event's email channel off" })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiOperation({
+    summary: "Partially update an event's email channel settings",
+    description:
+      'Only the fields sent change; anything omitted keeps its stored value. Send null to clear ' +
+      'senderEmail, templateId or a header value, and [] to clear a recipient or group list. A ' +
+      'list that is sent replaces that list. Turning the channel on is checked against the ' +
+      'merged settings.',
+  })
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
+  @ApiBody({
+    type: PatchEmailChannelSettingDto,
+    examples: {
+      deactivate: { summary: 'Switch the channel off', value: { active: false } },
+      activate: {
+        summary: 'Switch the channel on with the stored settings',
+        value: { active: true },
+      },
+      template: {
+        summary: 'Change the template',
+        value: { templateId: '3f1a7c2e-9b45-4d10-8e21-6c0f5a9b7d33' },
+      },
+      cc: {
+        summary: 'Replace the CC list',
+        value: { cc: ['caseworker@example.com', 'supervisor@example.com'] },
+      },
+      clearBcc: { summary: 'Clear the BCC list', value: { bcc: [] } },
+    },
+  })
   @ApiOkResponse({ description: 'The updated event.', type: EventResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid settings; see the message.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
-  async deactivateEmailChannel(
+  async patchEmailChannelSetting(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
+    @Body() patch: PatchEmailChannelSettingDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.deactivateEmailChannel(tenant.id, eventId, user)
+    // No authHeader: CSTAR groups are checked as Notify's service account, as on the full save.
+    return this.eventsService.patchEmailChannelSetting(tenant.id, eventId, patch, user, {
+      tenantId: tenant.externalId,
+    })
   }
 
   /**
-   * Update an event's SMS channel settings
+   * Replace an event's SMS channel settings
    */
   @Version('1')
-  @Post(':eventId/channels/sms')
+  @Post(':eventShortName/channels/sms')
   @HttpCode(200)
-  @ApiOperation({ summary: "Update an event's SMS channel settings" })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiOperation({
+    summary: "Replace an event's SMS channel settings",
+    description:
+      'Replaces every setting on the channel: anything omitted is cleared. Use PATCH to change ' +
+      'individual fields.',
+  })
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
   @ApiBody({
     type: UpdateSmsChannelSettingDto,
     examples: {
@@ -316,33 +375,59 @@ export class EventsController {
   @ApiResponse(NOT_FOUND_RESPONSE)
   async updateSmsChannelSetting(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
     @Body() updateDto: UpdateSmsChannelSettingDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     const user = JwtUserExtractor.extractUser(req)
     return this.eventsService.updateSmsChannelSetting(tenant.id, eventId, updateDto, user)
   }
 
   /**
-   * Switch an event's SMS channel off
+   * Partially update an event's SMS channel settings
    */
   @Version('1')
-  @Post(':eventId/channels/sms/deactivate')
+  @Patch(':eventShortName/channels/sms')
   @HttpCode(200)
-  @ApiOperation({ summary: "Switch an event's SMS channel off" })
-  @ApiParam(EVENT_ID_PARAM)
+  @ApiOperation({
+    summary: "Partially update an event's SMS channel settings",
+    description:
+      'Only the fields sent change; anything omitted keeps its stored value. Send null to clear ' +
+      'templateId and [] to clear the recipients. Turning the channel on is checked against the ' +
+      'merged settings.',
+  })
+  @ApiParam(EVENT_SHORT_NAME_PARAM)
+  @ApiBody({
+    type: PatchSmsChannelSettingDto,
+    examples: {
+      deactivate: { summary: 'Switch the channel off', value: { active: false } },
+      activate: {
+        summary: 'Switch the channel on with the stored settings',
+        value: { active: true },
+      },
+      recipients: { summary: 'Replace the recipients', value: { to: ['+12505550123'] } },
+    },
+  })
   @ApiOkResponse({ description: 'The updated event.', type: EventResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid settings; see the message.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse({ status: 403, description: 'SMS is not enabled for this tenant.' })
   @ApiResponse(NOT_FOUND_RESPONSE)
-  async deactivateSmsChannel(
+  async patchSmsChannelSetting(
     @Req() req: express.Request,
-    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @Param('eventShortName', ParseEventShortNamePipe) eventShortName: string,
+    @Body() patch: PatchSmsChannelSettingDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
+    const eventId = await this.eventIdOf(tenant, eventShortName)
     const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.deactivateSmsChannel(tenant.id, eventId, user)
+    return this.eventsService.patchSmsChannelSetting(tenant.id, eventId, patch, user)
+  }
+
+  /** Resolve the path's short name within the tenant; 404 if it isn't one of the tenant's events. */
+  private eventIdOf(tenant: Tenant, eventShortName: string): Promise<string> {
+    return this.eventNotificationResolver.resolveEventId(tenant.id, eventShortName)
   }
 
   private getTenant(req: express.Request): Tenant {

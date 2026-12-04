@@ -19,6 +19,10 @@ import { CreateEventDto } from './schemas/create-event.dto'
 import { UpdateEventDto } from './schemas/update-event.dto'
 import { UpdateEmailChannelSettingDto } from './schemas/update-email-channel-setting.dto'
 import { UpdateSmsChannelSettingDto } from './schemas/update-sms-channel-setting.dto'
+import {
+  PatchEmailChannelSettingDto,
+  PatchSmsChannelSettingDto,
+} from './schemas/patch-channel-setting.dto'
 import { EventResponseDto } from './schemas/event-response.dto'
 import { PaginatedEventResponse } from './schemas/paginated-event-response'
 import { EventStatus } from '../../enum/event-status.enum'
@@ -110,6 +114,11 @@ const DEFAULT_MAX_RECIPIENTS = 100
 
 /** Fallback for events.senderEmailDomain, matching the domain the Settings tab appends. */
 const DEFAULT_SENDER_EMAIL_DOMAIN = 'gov.bc.ca'
+
+/** A patched value when the patch sent one (including null), otherwise the stored value. */
+function valueOr<T>(patched: T | undefined, stored: T): T {
+  return patched === undefined ? stored : patched
+}
 
 @Injectable()
 export class EventsService {
@@ -441,6 +450,50 @@ export class EventsService {
   }
 
   /**
+   * Partially update an event's EMAIL channel settings (API-key callers).
+   *
+   * Merges the patch over the stored settings and saves the result through
+   * updateEmailChannelSetting, so every check a full save makes applies here too. A field the
+   * patch omits keeps its stored value; null or an empty list clears it. Activation is checked
+   * against the merged settings. An event with no email settings yet starts from empty ones.
+   *
+   * @param tenantId The tenant ID
+   * @param eventId The event ID
+   * @param patch The fields to change
+   * @param userId User updating the settings (for audit trail)
+   */
+  async patchEmailChannelSetting(
+    tenantId: string,
+    eventId: string,
+    patch: PatchEmailChannelSettingDto,
+    userId: string = 'system',
+    cstar?: CstarRequestContext,
+  ): Promise<EventResponseDto> {
+    const event = await this.findEvent(tenantId, eventId)
+    const current = this.findSetting(event, NotificationChannel.EMAIL)
+    const addresses = (kind: EventRecipientKind) =>
+      current ? this.addressesOfKind(current, kind) : []
+    const groupIds = (kind: EventRecipientKind) =>
+      current ? this.groupIdsOfKind(current, kind) : []
+
+    const merged: UpdateEmailChannelSettingDto = {
+      active: patch.active ?? current?.active ?? false,
+      senderEmail: valueOr(patch.senderEmail, current?.senderEmail ?? null),
+      templateId: valueOr(patch.templateId, current?.templateId ?? null),
+      to: patch.to ?? addresses(EventRecipientKind.TO),
+      cc: patch.cc ?? addresses(EventRecipientKind.CC),
+      bcc: patch.bcc ?? addresses(EventRecipientKind.BCC),
+      cstarGroupIdsTo: patch.cstarGroupIdsTo ?? groupIds(EventRecipientKind.TO),
+      cstarGroupIdsCc: patch.cstarGroupIdsCc ?? groupIds(EventRecipientKind.CC),
+      cstarGroupIdsBcc: patch.cstarGroupIdsBcc ?? groupIds(EventRecipientKind.BCC),
+      useCustomHeader: patch.useCustomHeader ?? current?.useCustomHeader ?? false,
+      headerLogoId: valueOr(patch.headerLogoId, current?.headerLogoId ?? null),
+      headerTitle: valueOr(patch.headerTitle, current?.headerTitle ?? null),
+    }
+    return this.updateEmailChannelSetting(tenantId, eventId, merged, userId, cstar)
+  }
+
+  /**
    * Immediately switch an event's EMAIL channel off (the "Channel active" switch turned off),
    * separate from the rest of the tab's settings. There is no matching "switch on" here:
    * activating goes through updateEmailChannelSetting, since that is where the settings
@@ -518,6 +571,32 @@ export class EventsService {
 
     // Re-read so the derived channelCodes and status reflect the row that was just written.
     return this.getEvent(tenantId, eventId)
+  }
+
+  /**
+   * Partially update an event's SMS channel settings (API-key callers). Same merge rules as
+   * patchEmailChannelSetting; the result is saved through updateSmsChannelSetting.
+   *
+   * @param tenantId The tenant ID
+   * @param eventId The event ID
+   * @param patch The fields to change
+   * @param userId User updating the settings (for audit trail)
+   */
+  async patchSmsChannelSetting(
+    tenantId: string,
+    eventId: string,
+    patch: PatchSmsChannelSettingDto,
+    userId: string = 'system',
+  ): Promise<EventResponseDto> {
+    const event = await this.findEvent(tenantId, eventId)
+    const current = this.findSetting(event, NotificationChannel.SMS)
+
+    const merged: UpdateSmsChannelSettingDto = {
+      active: patch.active ?? current?.active ?? false,
+      templateId: valueOr(patch.templateId, current?.templateId ?? null),
+      to: patch.to ?? (current ? this.addressesOfKind(current, EventRecipientKind.TO) : []),
+    }
+    return this.updateSmsChannelSetting(tenantId, eventId, merged, userId)
   }
 
   /**

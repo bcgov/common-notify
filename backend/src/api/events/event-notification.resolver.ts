@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -8,7 +7,6 @@ import {
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Raw, Repository } from 'typeorm'
-import { isUUID } from 'class-validator'
 import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { NotifyConfiguration } from '../notification/entities/configuration.entity'
@@ -76,18 +74,6 @@ export class EventNotificationResolver {
     })
     if (!event) throw new NotFoundException('Event not found')
     return event.id
-  }
-
-  /**
-   * Accept an event UUID or short name from a path. A UUID is returned as is; the caller's
-   * tenant-scoped lookup reports it missing.
-   */
-  async resolveEventRef(tenantId: string, ref: string): Promise<string> {
-    if (isUUID(ref)) return ref
-    if (/^[a-z0-9]+(-[a-z0-9]+)*$/i.test(ref) && ref.length <= 64) {
-      return this.resolveEventId(tenantId, ref)
-    }
-    throw new BadRequestException('eventTypeId must be an event UUID or short name')
   }
 
   /**

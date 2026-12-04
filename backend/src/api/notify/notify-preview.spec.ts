@@ -456,6 +456,10 @@ describe('Notify preview HTTP pipeline', () => {
         .set('x-credential-identifier', 'test-credential')
         .send(body)
 
+    beforeEach(() => {
+      resolver.resolveEventId.mockResolvedValue(eventId)
+    })
+
     it("renders the event's template for its resolved recipients", async () => {
       const recipients = { to: ['alice@example.com'], bcc: ['records@example.com'] }
       resolver.resolveSend.mockResolvedValue({
@@ -463,7 +467,10 @@ describe('Notify preview HTTP pipeline', () => {
         email: { recipients, content: { templateId } },
       })
 
-      const response = await postEvent({ eventId, params: { name: 'Alice' } }).expect(200)
+      const response = await postEvent({
+        eventShortName: 'Permit-Approved',
+        params: { name: 'Alice' },
+      }).expect(200)
 
       expect(response.body).toEqual({
         email: {
@@ -471,24 +478,6 @@ describe('Notify preview HTTP pipeline', () => {
           content: { subject: 'Hello Alice', body: 'Welcome Alice', bodyType: 'markdown' },
         },
       })
-      expect(resolver.resolveSend).toHaveBeenCalledWith(
-        'tenant-1',
-        eventId,
-        { name: 'Alice' },
-        'cstar-tenant-1',
-      )
-      expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
-    })
-
-    it('resolves an event short name before resolving the send', async () => {
-      resolver.resolveEventId.mockResolvedValue(eventId)
-      resolver.resolveSend.mockResolvedValue({
-        params: { name: 'Alice' },
-        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
-      })
-
-      await postEvent({ eventShortName: 'Permit-Approved', params: { name: 'Alice' } }).expect(200)
-
       expect(resolver.resolveEventId).toHaveBeenCalledWith('tenant-1', 'permit-approved')
       expect(resolver.resolveSend).toHaveBeenCalledWith(
         'tenant-1',
@@ -496,6 +485,7 @@ describe('Notify preview HTTP pipeline', () => {
         { name: 'Alice' },
         'cstar-tenant-1',
       )
+      expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
     })
 
     it('passes an unknown short name through as 404', async () => {
@@ -506,8 +496,9 @@ describe('Notify preview HTTP pipeline', () => {
 
     it.each([
       { params: { name: 'Alice' } },
-      { eventId: 'not-a-uuid' },
-      { eventId: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17', eventShortName: 'permit-approved' },
+      { eventId },
+      { eventId, eventShortName: 'permit-approved' },
+      { eventShortName: 'invalid name' },
     ])('rejects an invalid body before resolving the event (case %#)', async (body) => {
       await postEvent(body).expect(400)
       expect(resolver.resolveEventId).not.toHaveBeenCalled()
@@ -518,28 +509,17 @@ describe('Notify preview HTTP pipeline', () => {
       resolver.resolveSend.mockRejectedValue(
         new UnprocessableEntityException('This event has no template to send.'),
       )
-      const response = await postEvent({ eventId }).expect(422)
+      const response = await postEvent({ eventShortName: 'permit-approved' }).expect(422)
       expect(response.body.message).toBe('This event has no template to send.')
       expect(repository.findById).not.toHaveBeenCalled()
     })
 
     it('keeps the EVENTS feature guard active', async () => {
       flags.isEnabled.mockResolvedValue(false)
-      await postEvent({ eventId }).expect(403)
+      await postEvent({ eventShortName: 'permit-approved' }).expect(403)
       expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
   })
-
-  it.each(['/types', '/types/permit-approved'])(
-    'keeps the EVENTS feature guard active on GET /api/v1/notifyevent%s',
-    async (path) => {
-      flags.isEnabled.mockResolvedValue(false)
-      await request(app.getHttpServer())
-        .get(`/api/v1/notifyevent${path}`)
-        .set('x-credential-identifier', 'test-credential')
-        .expect(403)
-    },
-  )
 
   it('documents preview on all three routes', () => {
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build())

@@ -1,11 +1,9 @@
 import {
   Controller,
   Post,
-  Get,
   Delete,
   Patch,
   Param,
-  Query,
   Body,
   HttpCode,
   Version,
@@ -32,6 +30,7 @@ import { NOTIFY_PREVIEW_BODY, NotifyPreviewInterceptor } from './notify-preview.
 import { NotifySimpleRequest } from './schemas/notify-simple-request'
 import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import {
+  NotifyEventApiSendRequest,
   NotifyEventSendRequest,
   NotifyEventTestSendRequest,
 } from './schemas/notify-event-send-request'
@@ -51,13 +50,6 @@ import { NotificationRequestDto } from '../notification/schemas/notification-req
 import { Roles } from '../../common/decorators/roles.decorator'
 import { CstarRole as CstarRoleEnum } from '../../enum/cstar-role.enum'
 import { WebhookService } from '../webhook/webhook.service'
-import { EventsService, eventListQueryConfig } from '../events/events.service'
-import { EventNotificationResolver } from '../events/event-notification.resolver'
-import { splitDerivedEventFilters } from '../events/event-list-filters'
-import { EventListQueryDto } from '../events/schemas/event-list-query.dto'
-import { EventResponseDto } from '../events/schemas/event-response.dto'
-import { PaginatedEventResponse } from '../events/schemas/paginated-event-response'
-import { parseListQuery } from '../../common/query/list-query.parser'
 import {
   ApiBody,
   ApiExcludeController,
@@ -742,22 +734,19 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Kept out of the published spec while events are experimental: the send, its preview and the
-// types catalogue are live behind the EVENTS flag. Remove this when events are published.
-@ApiExcludeController()
+// Kept out of the published spec while events are experimental: the send and its preview are
+// live behind the EVENTS flag. Remove this when events are published.
+// TEMP: re-enable before merging
+// @ApiExcludeController()
 @ApiTags('Send')
 @ApiSecurity('api-key')
 @Controller('notifyevent')
 @UseGuards(NotifyServiceGuard)
 export class NotifyEventController {
-  constructor(
-    private readonly submissionService: NotifySubmissionService,
-    private readonly eventsService: EventsService,
-    private readonly eventNotificationResolver: EventNotificationResolver,
-  ) {}
+  constructor(private readonly submissionService: NotifySubmissionService) {}
 
   /**
-   * Send an event's notification. The API-key counterpart of
+   * Send an event notification. The API-key counterpart of
    * NotifySimpleFrontendController.sendEventNotification: the template, sender, header and
    * recipients all come from the event's active channel settings.
    */
@@ -766,21 +755,14 @@ export class NotifyEventController {
   @HttpCode(202)
   @UseGuards(FeatureFlagGuard)
   @FeatureFlag(FeatureFlagCode.EVENTS)
-  @ApiOperation({ summary: "Send or preview an event's notification" })
+  @ApiOperation({ summary: 'Send or preview an event notification' })
   @ApiBody({
-    type: NotifyEventSendRequest,
+    type: NotifyEventApiSendRequest,
     examples: {
-      sendByShortName: {
-        summary: 'Send or preview an event by short name',
+      send: {
+        summary: 'Send or preview an event',
         value: {
           eventShortName: 'permit-approved',
-          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
-        },
-      },
-      send: {
-        summary: 'Send or preview an event by ID',
-        value: {
-          eventId: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17',
           params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
         },
       },
@@ -793,7 +775,7 @@ export class NotifyEventController {
   })
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
-  @SetMetadata(NOTIFY_PREVIEW_BODY, NotifyEventSendRequest)
+  @SetMetadata(NOTIFY_PREVIEW_BODY, NotifyEventApiSendRequest)
   @UseInterceptors(NotifyPreviewInterceptor)
   @ApiQuery({
     name: 'preview',
@@ -808,75 +790,9 @@ export class NotifyEventController {
   })
   eventSend(
     @Req() req: any,
-    @Body() body: NotifyEventSendRequest,
+    @Body() body: NotifyEventApiSendRequest,
   ): Promise<NotificationAcceptanceResponse> {
     return this.submissionService.submit(req, body, { eventSend: 'full' })
-  }
-
-  /**
-   * List the tenant's events (notification event types). Same query and response as
-   * GET /api/v1/events.
-   */
-  @Version('1')
-  @Get('types')
-  @HttpCode(200)
-  @UseGuards(FeatureFlagGuard)
-  @FeatureFlag(FeatureFlagCode.EVENTS)
-  @ApiOperation({ summary: 'List event types' })
-  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, type: Number, example: 15 })
-  @ApiQuery({ name: 'sort', required: false, type: String, example: '-updatedAt,name' })
-  @ApiQuery({
-    name: 'filter',
-    required: false,
-    type: String,
-    isArray: true,
-    example: ['channelCodes:in:EMAIL|SMS', 'status:in:DRAFT'],
-    description: 'Filters using field:operator:value. Repeat query param for multiple filters.',
-  })
-  @ApiQuery({ name: 'search', required: false, type: String, example: 'permit' })
-  @ApiResponse({ status: 200, description: 'A page of events.', type: PaginatedEventResponse })
-  @ApiResponse({ status: 400, description: 'Malformed request.' })
-  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
-  listEventTypes(
-    @Req() req: any,
-    @Query() query: EventListQueryDto,
-  ): Promise<PaginatedEventResponse> {
-    const tenant = req.tenant as Tenant
-    const { filter, derived } = splitDerivedEventFilters(query.filter)
-    const parsedQuery = parseListQuery({ ...query, filter }, eventListQueryConfig)
-    return this.eventsService.listEvents(tenant.id, parsedQuery, query.search, derived)
-  }
-
-  /**
-   * Get one event (notification event type) by UUID or short name. Same response as
-   * GET /api/v1/events/{eventId}.
-   */
-  @Version('1')
-  @Get('types/:eventTypeId')
-  @HttpCode(200)
-  @UseGuards(FeatureFlagGuard)
-  @FeatureFlag(FeatureFlagCode.EVENTS)
-  @ApiOperation({ summary: 'Get an event type' })
-  @ApiParam({
-    name: 'eventTypeId',
-    description: 'Event UUID or short name (short names match case insensitively).',
-    examples: {
-      shortName: { summary: 'Short name', value: 'permit-approved' },
-      uuid: { summary: 'UUID', value: '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17' },
-    },
-  })
-  @ApiResponse({ status: 200, description: 'The event.', type: EventResponseDto })
-  @ApiResponse({ status: 400, description: 'Not an event UUID or short name.' })
-  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
-  @ApiResponse({ status: 404, description: 'Event not found.' })
-  async getEventType(
-    @Req() req: any,
-    @Param('eventTypeId') eventTypeId: string,
-  ): Promise<EventResponseDto> {
-    const tenant = req.tenant as Tenant
-    const eventId = await this.eventNotificationResolver.resolveEventRef(tenant.id, eventTypeId)
-    return this.eventsService.getEvent(tenant.id, eventId)
   }
 }
 
