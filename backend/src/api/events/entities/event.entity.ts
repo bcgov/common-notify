@@ -40,7 +40,7 @@ export class NotifyEvent {
   name: string
 
   @Column({ name: 'notification_event_type', type: 'varchar', length: 64 })
-  eventShortName: string
+  notificationEventType: string
 
   @Column({ type: 'text', nullable: true })
   description: string | null

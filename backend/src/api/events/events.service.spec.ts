@@ -35,7 +35,7 @@ describe('EventsService', () => {
       id: eventId,
       tenantId,
       name: 'Graduates Outcome Survey',
-      eventShortName: 'graduates-survey',
+      notificationEventType: 'graduates-survey',
       description: 'Sent to graduates',
       channelSettings,
       createdAt: new Date(),
@@ -253,17 +253,24 @@ describe('EventsService', () => {
     it('rejects a short name taken by a live event in the tenant', async () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(null).mockResolvedValueOnce(buildEvent())
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'GRADUATES-SURVEY' }),
+        service.createEvent(tenantId, {
+          name: 'New event',
+          notificationEventType: 'GRADUATES-SURVEY',
+        }),
       ).rejects.toMatchObject({
-        response: { code: 'EVENT_SHORT_NAME_EXISTS', field: 'eventShortName', statusCode: 409 },
+        response: {
+          code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
+          field: 'notificationEventType',
+          statusCode: 409,
+        },
       })
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('event.tenantId = :tenantId', {
         tenantId,
       })
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('event.isDeleted = false')
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        'LOWER(event.eventShortName) = :eventShortName',
-        { eventShortName: 'graduates-survey' },
+        'LOWER(event.notificationEventType) = :notificationEventType',
+        { notificationEventType: 'graduates-survey' },
       )
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
@@ -276,8 +283,13 @@ describe('EventsService', () => {
         constraint: 'uq_notification_event_tenant_event_type',
       })
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'graduates-survey' }),
-      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS', statusCode: 409 } })
+        service.createEvent(tenantId, {
+          name: 'New event',
+          notificationEventType: 'graduates-survey',
+        }),
+      ).rejects.toMatchObject({
+        response: { code: 'NOTIFICATION_EVENT_TYPE_EXISTS', statusCode: 409 },
+      })
     })
 
     it('does not misreport unrelated unique violations as name conflicts', async () => {
@@ -285,7 +297,7 @@ describe('EventsService', () => {
       const error = { code: '23505', constraint: 'pk_notification_event' }
       mockEventRepository.save.mockRejectedValueOnce(error)
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'new-event' }),
+        service.createEvent(tenantId, { name: 'New event', notificationEventType: 'new-event' }),
       ).rejects.toBe(error)
     })
 
@@ -295,14 +307,14 @@ describe('EventsService', () => {
 
       const result = await service.createEvent(
         tenantId,
-        { name: '  Graduates Outcome Survey  ', eventShortName: '  Graduates-Survey  ' },
+        { name: '  Graduates Outcome Survey  ', notificationEventType: '  Graduates-Survey  ' },
         'user-guid',
       )
 
       expect(mockEventRepository.create).toHaveBeenCalledWith({
         tenantId,
         name: 'Graduates Outcome Survey',
-        eventShortName: 'graduates-survey',
+        notificationEventType: 'graduates-survey',
         description: null,
         createdBy: 'user-guid',
         updatedBy: 'user-guid',
@@ -319,7 +331,7 @@ describe('EventsService', () => {
       await expect(
         service.createEvent(tenantId, {
           name: 'Graduates Outcome Survey',
-          eventShortName: 'survey',
+          notificationEventType: 'survey',
         }),
       ).rejects.toThrow(ConflictException)
       expect(mockEventRepository.save).not.toHaveBeenCalled()
@@ -337,7 +349,7 @@ describe('EventsService', () => {
       )
 
       await expect(
-        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+        service.createEvent(tenantId, { name: 'Survey', notificationEventType: 'survey' }),
       ).rejects.toThrow(ConflictException)
     })
 
@@ -347,7 +359,7 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(new Error('connection terminated'))
 
       await expect(
-        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+        service.createEvent(tenantId, { name: 'Survey', notificationEventType: 'survey' }),
       ).rejects.toThrow('connection terminated')
     })
   })
@@ -357,27 +369,27 @@ describe('EventsService', () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
       const result = await service.updateEvent(tenantId, eventId, {
-        eventShortName: '  Alumni-Survey  ',
+        notificationEventType: '  Alumni-Survey  ',
       })
-      expect(result.eventShortName).toBe('alumni-survey')
+      expect(result.notificationEventType).toBe('alumni-survey')
     })
 
     it('rejects a short name belonging to another event', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...buildEvent(), id: 'other-event' })
       await expect(
-        service.updateEvent(tenantId, eventId, { eventShortName: 'taken' }),
-      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS' } })
+        service.updateEvent(tenantId, eventId, { notificationEventType: 'taken' }),
+      ).rejects.toMatchObject({ response: { code: 'NOTIFICATION_EVENT_TYPE_EXISTS' } })
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
 
     it('does not check uniqueness when only the input case changes', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       const result = await service.updateEvent(tenantId, eventId, {
-        eventShortName: 'GRADUATES-SURVEY',
+        notificationEventType: 'GRADUATES-SURVEY',
       })
       expect(mockQueryBuilder.getOne).not.toHaveBeenCalled()
-      expect(result.eventShortName).toBe('graduates-survey')
+      expect(result.notificationEventType).toBe('graduates-survey')
     })
 
     it('renames the event and replaces its description', async () => {

@@ -41,14 +41,14 @@ abstract class NotifyEventSendValues {
 
 @ApiSchema({
   description:
-    'Send an event’s notification by its short name. The template, sender, header and ' +
+    'Send an event’s notification by its notification event type. The template, sender, header and ' +
     'recipients all come from the event’s channel settings; only the values substituted into ' +
     'the template are supplied here.',
 })
 export class NotifyEventApiSendRequest extends NotifyEventSendValues {
   @ApiProperty({
     description:
-      'Event short name, matched case insensitively within the tenant the API key is bound to.',
+      'Notification event type, matched case insensitively within the tenant the API key is bound to.',
     example: 'permit-approved',
     maxLength: 64,
     pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
@@ -57,9 +57,9 @@ export class NotifyEventApiSendRequest extends NotifyEventSendValues {
   @IsString()
   @MaxLength(64)
   @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
-    message: 'eventShortName must contain letters or digits separated by single hyphens',
+    message: 'notificationEventType must contain letters or digits separated by single hyphens',
   })
-  eventShortName: string
+  notificationEventType: string
 }
 
 @ApiSchema({
@@ -71,7 +71,7 @@ export class NotifyEventApiSendRequest extends NotifyEventSendValues {
 export class NotifyEventSendRequest extends NotifyEventSendValues {
   @ApiPropertyOptional({
     description:
-      'Event UUID. Supply exactly one of eventId or eventShortName; the tenant comes from authentication.',
+      'Event UUID. Supply exactly one of eventId or notificationEventType; the tenant comes from authentication.',
     format: 'uuid',
     example: '550e8400-e29b-41d4-a716-446655440000',
   })
@@ -80,7 +80,7 @@ export class NotifyEventSendRequest extends NotifyEventSendValues {
 
   @ApiPropertyOptional({
     description:
-      'Tenant-scoped event short name, matched case insensitively. Supply instead of eventId.',
+      'Tenant-scoped notification event type, matched case insensitively. Supply instead of eventId.',
     example: 'permit-approved',
     maxLength: 64,
     pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
@@ -90,7 +90,7 @@ export class NotifyEventSendRequest extends NotifyEventSendValues {
   @IsString()
   @MaxLength(64)
   @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-  eventShortName?: string
+  notificationEventType?: string
 }
 
 @ApiSchema({

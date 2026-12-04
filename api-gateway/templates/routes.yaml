@@ -867,7 +867,7 @@ routes:
     response_buffering: true
 
   # /api/v1/events (service variant - API key)
-  # Prefix match, like the templates route, so it also covers /:eventShortName and its
+  # Prefix match, like the templates route, so it also covers /:notificationEventType and its
   # /channels/{email,sms} sub-routes (POST replaces, PATCH updates partially).
   - name: ${ROUTE_PREFIX}events
     tags: [${CONFIG_TAG}]

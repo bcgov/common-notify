@@ -873,7 +873,7 @@ describe('Notify Controllers', () => {
           await request(app.getHttpServer())
             .post(`/api/v1/frontend/notifysimple/${route}`)
             .send({
-              eventShortName: '  Permit-Approved  ',
+              notificationEventType: '  Permit-Approved  ',
               ...(route.endsWith('test') && { to: ['test@example.com'] }),
             })
             .expect(202)
@@ -894,9 +894,9 @@ describe('Notify Controllers', () => {
 
         it.each([
           {},
-          { eventId, eventShortName: 'permit-approved' },
+          { eventId, notificationEventType: 'permit-approved' },
           { eventId: 'invalid' },
-          { eventShortName: 'invalid name' },
+          { notificationEventType: 'invalid name' },
         ])('rejects invalid event identifiers %j', async (body) => {
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
@@ -927,7 +927,10 @@ describe('Notify Controllers', () => {
 
           const response = await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event/test')
-            .send({ eventShortName: 'permit-approved', mergeArray: [['to'], ['test@example.com']] })
+            .send({
+              notificationEventType: 'permit-approved',
+              mergeArray: [['to'], ['test@example.com']],
+            })
             .expect(202)
 
           expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
@@ -943,7 +946,7 @@ describe('Notify Controllers', () => {
 
           const response = await request(app.getHttpServer())
             .post('/api/v1/notifyevent')
-            .send({ eventShortName: 'Permit-Approved', params: { firstName: 'Alice' } })
+            .send({ notificationEventType: 'Permit-Approved', params: { firstName: 'Alice' } })
             .expect(202)
 
           expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
@@ -960,8 +963,8 @@ describe('Notify Controllers', () => {
         it.each([
           { params: { firstName: 'Alice' } },
           { eventId },
-          { eventId, eventShortName: 'permit-approved' },
-          { eventShortName: 'invalid name' },
+          { eventId, notificationEventType: 'permit-approved' },
+          { notificationEventType: 'invalid name' },
         ])('rejects an API-key event send without a valid short name %j', async (body) => {
           await request(app.getHttpServer()).post('/api/v1/notifyevent').send(body).expect(400)
 
@@ -983,7 +986,7 @@ describe('Notify Controllers', () => {
           mockNotificationDedupService.enabled = false
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
-            .send({ eventShortName: 'permit-approved' })
+            .send({ notificationEventType: 'permit-approved' })
             .expect(202)
           expect(mockNotificationService.create).toHaveBeenCalledWith(
             expect.objectContaining({ eventId }),
@@ -998,7 +1001,7 @@ describe('Notify Controllers', () => {
             )
             await request(app.getHttpServer())
               .post(`/api/v1/frontend/notifysimple/${route}`)
-              .send({ eventShortName: 'unavailable' })
+              .send({ notificationEventType: 'unavailable' })
               .expect(404)
             expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
             expect(mockEventNotificationResolver.resolveTestSend).not.toHaveBeenCalled()

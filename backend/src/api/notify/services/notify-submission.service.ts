@@ -129,10 +129,10 @@ export class NotifySubmissionService {
       if (options.eventSend) {
         const request = payload as NotifyEventTestSendRequest
         eventId =
-          request.eventShortName !== undefined
+          request.notificationEventType !== undefined
             ? await this.eventNotificationResolver.resolveEventId(
                 caller.tenantId,
-                request.eventShortName,
+                request.notificationEventType,
               )
             : request.eventId
         payload = { ...request, eventId }

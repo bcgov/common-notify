@@ -468,7 +468,7 @@ describe('Notify preview HTTP pipeline', () => {
       })
 
       const response = await postEvent({
-        eventShortName: 'Permit-Approved',
+        notificationEventType: 'Permit-Approved',
         params: { name: 'Alice' },
       }).expect(200)
 
@@ -492,15 +492,15 @@ describe('Notify preview HTTP pipeline', () => {
 
     it('passes an unknown short name through as 404', async () => {
       resolver.resolveEventId.mockRejectedValue(new NotFoundException('Event not found'))
-      await postEvent({ eventShortName: 'missing-event' }).expect(404)
+      await postEvent({ notificationEventType: 'missing-event' }).expect(404)
       expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
 
     it.each([
       { params: { name: 'Alice' } },
       { eventId },
-      { eventId, eventShortName: 'permit-approved' },
-      { eventShortName: 'invalid name' },
+      { eventId, notificationEventType: 'permit-approved' },
+      { notificationEventType: 'invalid name' },
     ])('rejects an invalid body before resolving the event (case %#)', async (body) => {
       await postEvent(body).expect(400)
       expect(resolver.resolveEventId).not.toHaveBeenCalled()
@@ -511,14 +511,14 @@ describe('Notify preview HTTP pipeline', () => {
       resolver.resolveSend.mockRejectedValue(
         new UnprocessableEntityException('This event has no template to send.'),
       )
-      const response = await postEvent({ eventShortName: 'permit-approved' }).expect(422)
+      const response = await postEvent({ notificationEventType: 'permit-approved' }).expect(422)
       expect(response.body.message).toBe('This event has no template to send.')
       expect(repository.findById).not.toHaveBeenCalled()
     })
 
     it('keeps the EVENTS feature guard active', async () => {
       flags.isEnabled.mockResolvedValue(false)
-      await postEvent({ eventShortName: 'permit-approved' }).expect(403)
+      await postEvent({ notificationEventType: 'permit-approved' }).expect(403)
       expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
   })

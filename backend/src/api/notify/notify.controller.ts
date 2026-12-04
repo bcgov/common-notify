@@ -761,7 +761,7 @@ export class NotifyEventController {
       send: {
         summary: 'Send or preview an event',
         value: {
-          eventShortName: 'permit-approved',
+          notificationEventType: 'permit-approved',
           params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
         },
       },

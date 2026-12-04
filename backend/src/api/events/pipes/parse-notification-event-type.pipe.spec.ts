@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common'
-import { ParseEventShortNamePipe } from './parse-event-short-name.pipe'
+import { ParseNotificationEventTypePipe } from './parse-notification-event-type.pipe'
 
-describe('ParseEventShortNamePipe', () => {
-  const pipe = new ParseEventShortNamePipe()
+describe('ParseNotificationEventTypePipe', () => {
+  const pipe = new ParseNotificationEventTypePipe()
 
   it.each([
     ['permit-approved', 'permit-approved'],

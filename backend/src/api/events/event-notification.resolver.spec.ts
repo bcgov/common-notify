@@ -72,10 +72,12 @@ describe('EventNotificationResolver', () => {
       expect(await resolver.resolveEventId('tenant-id', '  Permit-APPROVED  ')).toBe('event-id')
       const query = vi.mocked(eventRepository.findOne).mock.calls[0][0]
       expect(query.where).toMatchObject({ tenantId: 'tenant-id', isDeleted: false })
-      const shortName = (query.where as any).eventShortName
-      expect(shortName.objectLiteralParameters).toEqual({ eventShortName: 'permit-approved' })
+      const shortName = (query.where as any).notificationEventType
+      expect(shortName.objectLiteralParameters).toEqual({
+        notificationEventType: 'permit-approved',
+      })
       expect(shortName.getSql('event.notification_event_type')).toBe(
-        'LOWER(event.notification_event_type) = :eventShortName',
+        'LOWER(event.notification_event_type) = :notificationEventType',
       )
     })
 

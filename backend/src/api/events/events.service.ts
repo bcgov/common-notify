@@ -267,22 +267,22 @@ export class EventsService {
     userId: string = 'system',
   ): Promise<EventResponseDto> {
     const name = createDto.name.trim()
-    const eventShortName = createDto.eventShortName.trim().toLowerCase()
+    const notificationEventType = createDto.notificationEventType.trim().toLowerCase()
 
     const existing = await this.findByName(tenantId, name)
     if (existing) {
       throw new ConflictException(`Event name "${name}" already exists`)
     }
 
-    if (await this.findByShortName(tenantId, eventShortName)) {
-      throw this.shortNameConflict()
+    if (await this.findByNotificationEventType(tenantId, notificationEventType)) {
+      throw this.notificationEventTypeConflict()
     }
 
     const event = await this.saveUniquelyNamed(
       this.eventRepository.create({
         tenantId,
         name,
-        eventShortName,
+        notificationEventType,
         description: createDto.description ?? null,
         createdBy: userId,
         updatedBy: userId,
@@ -316,13 +316,16 @@ export class EventsService {
       }
     }
 
-    const eventShortName = updateDto.eventShortName?.trim().toLowerCase()
-    if (eventShortName !== undefined && eventShortName !== event.eventShortName) {
-      const existing = await this.findByShortName(tenantId, eventShortName)
+    const notificationEventType = updateDto.notificationEventType?.trim().toLowerCase()
+    if (
+      notificationEventType !== undefined &&
+      notificationEventType !== event.notificationEventType
+    ) {
+      const existing = await this.findByNotificationEventType(tenantId, notificationEventType)
       if (existing && existing.id !== event.id) {
-        throw this.shortNameConflict()
+        throw this.notificationEventTypeConflict()
       }
-      event.eventShortName = eventShortName
+      event.notificationEventType = notificationEventType
     }
 
     event.name = name || event.name
@@ -843,7 +846,7 @@ export class EventsService {
       const pgError = error as { code?: string; constraint?: string }
       if (pgError?.code === PG_UNIQUE_VIOLATION) {
         if (pgError.constraint === 'uq_notification_event_tenant_event_type') {
-          throw this.shortNameConflict()
+          throw this.notificationEventTypeConflict()
         }
         if (pgError.constraint === 'uq_notification_event_tenant_name') {
           throw new ConflictException(`Event name "${name}" already exists`)
@@ -866,21 +869,26 @@ export class EventsService {
       .getOne()
   }
 
-  private shortNameConflict(): ConflictException {
+  private notificationEventTypeConflict(): ConflictException {
     return new ConflictException({
       statusCode: 409,
-      code: 'EVENT_SHORT_NAME_EXISTS',
-      field: 'eventShortName',
+      code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
+      field: 'notificationEventType',
       message: 'Event Short Name already exists',
     })
   }
 
-  private findByShortName(tenantId: string, eventShortName: string): Promise<NotifyEvent | null> {
+  private findByNotificationEventType(
+    tenantId: string,
+    notificationEventType: string,
+  ): Promise<NotifyEvent | null> {
     return this.eventRepository
       .createQueryBuilder('event')
       .where('event.tenantId = :tenantId', { tenantId })
       .andWhere('event.isDeleted = false')
-      .andWhere('LOWER(event.eventShortName) = :eventShortName', { eventShortName })
+      .andWhere('LOWER(event.notificationEventType) = :notificationEventType', {
+        notificationEventType,
+      })
       .getOne()
   }
 
@@ -912,7 +920,7 @@ export class EventsService {
     return {
       id: event.id,
       name: event.name,
-      eventShortName: event.eventShortName,
+      notificationEventType: event.notificationEventType,
       description: event.description ?? '',
       channelCodes: activeChannelCodes,
       status: activeChannelCodes.length > 0 ? EventStatus.ACTIVE : EventStatus.DRAFT,

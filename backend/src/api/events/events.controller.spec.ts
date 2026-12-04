@@ -16,8 +16,8 @@ describe('EventsController', () => {
   const tenantId = 'tenant-uuid-1'
   const tenantExternalId = 'cstar-tenant-guid'
   const eventId = '3f1a7c2e-9b45-4d10-8e21-6c0f5a9b7d33'
-  const eventShortName = 'permit-approved'
-  const event = { id: eventId, name: 'Permit approved', eventShortName }
+  const notificationEventType = 'permit-approved'
+  const event = { id: eventId, name: 'Permit approved', notificationEventType }
 
   const mockResolver = { resolveEventId: vi.fn() }
 
@@ -92,8 +92,8 @@ describe('EventsController', () => {
   })
 
   it("resolves the path's short name within the API key's tenant", async () => {
-    await controller.getEvent(createMockRequest(), eventShortName)
-    expect(mockResolver.resolveEventId).toHaveBeenCalledWith(tenantId, eventShortName)
+    await controller.getEvent(createMockRequest(), notificationEventType)
+    expect(mockResolver.resolveEventId).toHaveBeenCalledWith(tenantId, notificationEventType)
   })
 
   it('does not touch the event when the short name is unknown', async () => {
@@ -105,7 +105,9 @@ describe('EventsController', () => {
   })
 
   it("gets an event within the API key's tenant", async () => {
-    await expect(controller.getEvent(createMockRequest(), eventShortName)).resolves.toEqual(event)
+    await expect(controller.getEvent(createMockRequest(), notificationEventType)).resolves.toEqual(
+      event,
+    )
     expect(mockEventsService.getEvent).toHaveBeenCalledWith(tenantId, eventId)
   })
 
@@ -120,7 +122,7 @@ describe('EventsController', () => {
   it('updates an event', async () => {
     const dto = { description: 'Sent on approval' } as any
 
-    await controller.updateEvent(createMockRequest(), eventShortName, dto)
+    await controller.updateEvent(createMockRequest(), notificationEventType, dto)
 
     expect(mockEventsService.updateEvent).toHaveBeenCalledWith(tenantId, eventId, dto, 'system')
   })
@@ -129,7 +131,7 @@ describe('EventsController', () => {
     // No authHeader, so the service validates any CSTAR groups as the service account.
     const dto = { active: false, cstarGroupIdsTo: ['group-1'] } as any
 
-    await controller.updateEmailChannelSetting(createMockRequest(), eventShortName, dto)
+    await controller.updateEmailChannelSetting(createMockRequest(), notificationEventType, dto)
 
     expect(mockEventsService.updateEmailChannelSetting).toHaveBeenCalledWith(
       tenantId,
@@ -143,7 +145,7 @@ describe('EventsController', () => {
   it('updates the SMS channel', async () => {
     const dto = { active: false } as any
 
-    await controller.updateSmsChannelSetting(createMockRequest(), eventShortName, dto)
+    await controller.updateSmsChannelSetting(createMockRequest(), notificationEventType, dto)
 
     expect(mockEventsService.updateSmsChannelSetting).toHaveBeenCalledWith(
       tenantId,
@@ -156,9 +158,9 @@ describe('EventsController', () => {
   it('patches the email channel with a CSTAR context that has no user token', async () => {
     const patch = { active: false }
 
-    await controller.patchEmailChannelSetting(createMockRequest(), eventShortName, patch)
+    await controller.patchEmailChannelSetting(createMockRequest(), notificationEventType, patch)
 
-    expect(mockResolver.resolveEventId).toHaveBeenCalledWith(tenantId, eventShortName)
+    expect(mockResolver.resolveEventId).toHaveBeenCalledWith(tenantId, notificationEventType)
     expect(mockEventsService.patchEmailChannelSetting).toHaveBeenCalledWith(
       tenantId,
       eventId,
@@ -171,7 +173,7 @@ describe('EventsController', () => {
   it('patches the SMS channel', async () => {
     const patch = { to: ['+12505550123'] }
 
-    await controller.patchSmsChannelSetting(createMockRequest(), eventShortName, patch)
+    await controller.patchSmsChannelSetting(createMockRequest(), notificationEventType, patch)
 
     expect(mockEventsService.patchSmsChannelSetting).toHaveBeenCalledWith(
       tenantId,
