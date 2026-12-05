@@ -1543,6 +1543,11 @@
                                         <td>(length(btrim((name)::text)) &gt; 0)</td>
                                     </tr>
                                     <tr>
+                                        <td><a href='tables/notification_event.html'>notification_event</a></td>
+                                        <td>chk_notification_event_short_name</td>
+                                        <td>((event_short_name)::text ~ &#39;^[a-z0-9]+(-[a-z0-9]+)*$&#39;::text)</td>
+                                    </tr>
+                                    <tr>
                                         <td><a href='tables/event_channel_recipient.html'>event_channel_recipient</a></td>
                                         <td>chk_event_channel_recipient_address</td>
                                         <td>(((address)::text &#61; btrim((address)::text)) AND (length((address)::text) &gt; 0))</td>

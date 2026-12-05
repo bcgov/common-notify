@@ -174,14 +174,14 @@
                                     <td>
                                         <table border='0' cellspacing='0' cellpadding='0'>
                                             <tr>
-                                                <td title="event_channel_recipient.[channel_setting_id, channel_code] references event_channel_setting.[id, channel_code] via fk_event_channel_recipient_setting"><a href='event_channel_setting.html'>event_channel_setting</a><span class='relatedKey'>.channel_code</span></td>
-                                                <td class="constraint detail">fk_event_channel_recipient_setting</td>
-                                                <td class="constraint detail"><span title='Cascade on delete:&#10;Deletion of parent deletes child'>C</span></td>
-                                            </tr>
-                                            <tr>
                                                 <td title="event_channel_recipient.[channel_code, kind] references channel_recipient_kind.[channel_code, kind_code] via fk_event_channel_recipient_kind"><a href='channel_recipient_kind.html'>channel_recipient_kind</a><span class='relatedKey'>.channel_code</span></td>
                                                 <td class="constraint detail">fk_event_channel_recipient_kind</td>
                                                 <td class="constraint detail"><span title='Restrict delete:&#10;Parent cannot be deleted if children exist'>R</span></td>
+                                            </tr>
+                                            <tr>
+                                                <td title="event_channel_recipient.[channel_setting_id, channel_code] references event_channel_setting.[id, channel_code] via fk_event_channel_recipient_setting"><a href='event_channel_setting.html'>event_channel_setting</a><span class='relatedKey'>.channel_code</span></td>
+                                                <td class="constraint detail">fk_event_channel_recipient_setting</td>
+                                                <td class="constraint detail"><span title='Cascade on delete:&#10;Deletion of parent deletes child'>C</span></td>
                                             </tr>
                                         </table>
                                     </td>

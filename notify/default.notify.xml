@@ -336,8 +336,8 @@
             <parent column="id" foreignKey="fk_event_channel_cstar_group_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
          </column>
          <column autoUpdated="false" defaultValue="null" digits="0" id="2" name="channel_code" nullable="false" remarks="Channel of the parent setting, held identical to it by the composite foreign key to event_channel_setting. Stored here so (channel_code, kind) can reference notify.channel_recipient_kind. Always EMAIL for now." size="20" type="varchar" typeCode="12">
-            <parent column="channel_code" foreignKey="fk_event_channel_cstar_group_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
             <parent column="channel_code" foreignKey="fk_event_channel_cstar_group_kind" implied="false" onDeleteCascade="false" schema="notify" table="channel_recipient_kind"/>
+            <parent column="channel_code" foreignKey="fk_event_channel_cstar_group_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
          </column>
          <column autoUpdated="false" defaultValue="null" digits="0" id="3" name="kind" nullable="false" remarks="Which recipient list the group is addressed through, from notify.event_recipient_kind_code. Paired with channel_code against notify.channel_recipient_kind." size="3" type="varchar" typeCode="12">
             <parent column="kind_code" foreignKey="fk_event_channel_cstar_group_kind" implied="false" onDeleteCascade="false" schema="notify" table="channel_recipient_kind"/>
@@ -390,8 +390,8 @@
             <parent column="id" foreignKey="fk_event_channel_recipient_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
          </column>
          <column autoUpdated="false" defaultValue="null" digits="0" id="2" name="channel_code" nullable="false" remarks="Channel of the parent setting, held identical to it by the composite foreign key to event_channel_setting. Stored here so (channel_code, kind) can reference notify.channel_recipient_kind, which is what rejects a list the channel does not support." size="20" type="varchar" typeCode="12">
-            <parent column="channel_code" foreignKey="fk_event_channel_recipient_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
             <parent column="channel_code" foreignKey="fk_event_channel_recipient_kind" implied="false" onDeleteCascade="false" schema="notify" table="channel_recipient_kind"/>
+            <parent column="channel_code" foreignKey="fk_event_channel_recipient_setting" implied="false" onDeleteCascade="true" schema="notify" table="event_channel_setting"/>
          </column>
          <column autoUpdated="false" defaultValue="null" digits="0" id="3" name="kind" nullable="false" remarks="Which recipient list the address belongs to, from notify.event_recipient_kind_code. Paired with channel_code against notify.channel_recipient_kind, so SMS rows can only be TO." size="3" type="varchar" typeCode="12">
             <parent column="kind_code" foreignKey="fk_event_channel_recipient_kind" implied="false" onDeleteCascade="false" schema="notify" table="channel_recipient_kind"/>
@@ -692,6 +692,7 @@
          <column autoUpdated="false" defaultValue="now()" digits="6" id="6" name="updated_at" nullable="false" remarks="Timestamp with timezone when the event was last updated. Maintained by trg_notification_event_updated_at." size="35" type="timestamptz" typeCode="93"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="7" name="updated_by" nullable="true" remarks="Identifier of the user or process that last updated this event." size="200" type="varchar" typeCode="12"/>
          <column autoUpdated="false" defaultValue="false" digits="0" id="8" name="is_deleted" nullable="false" remarks="Soft delete flag. Deleted events are hidden from the UI and are never dispatched." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="9" name="event_short_name" nullable="false" remarks="Tenant-chosen integration identifier, up to 64 lowercase ASCII letters or digits separated by single hyphens. Unique per tenant, case insensitive, among non-deleted events; deleted names may be reused." size="64" type="varchar" typeCode="12"/>
          <primaryKey column="id" sequenceNumberInPK="1"/>
          <index name="pk_notification_event" unique="true">
             <column ascending="true" name="id"/>
@@ -702,7 +703,11 @@
          <index name="uq_notification_event_tenant_name" unique="true">
             <column ascending="true" name="tenant_id"/>
          </index>
+         <index name="uq_notification_event_tenant_short_name" unique="true">
+            <column ascending="true" name="tenant_id"/>
+         </index>
          <checkConstraint constraint="(length(btrim((name)::text)) &gt; 0)" name="chk_notification_event_name"/>
+         <checkConstraint constraint="((event_short_name)::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)" name="chk_notification_event_short_name"/>
       </table>
       <table name="notification_event_history" remarks="Immutable audit log of changes to notification_event. Each row is a full snapshot after INSERT/UPDATE, attributed to the row's own audit user." schema="notify" type="TABLE">
          <column autoUpdated="false" defaultValue="gen_random_uuid()" digits="0" id="0" name="h_id" nullable="false" remarks="" size="2147483647" type="uuid" typeCode="1111"/>
