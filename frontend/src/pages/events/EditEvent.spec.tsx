@@ -21,7 +21,7 @@ import {
 } from '@/api/events.api'
 import type * as EventsApi from '@/api/events.api'
 import type { EventResponse } from '@/api/events.api'
-import { getApprovedEmailLogos, getSettings } from '@/api/settings.api'
+import { getApprovedEmailLogos, getSenderEmail, getSettings } from '@/api/settings.api'
 import type * as SettingsApi from '@/api/settings.api'
 import { NotificationChannel, getTemplates } from '@/api/templates.api'
 import type * as TemplatesApi from '@/api/templates.api'
@@ -55,7 +55,12 @@ vi.mock('@/api/events.api', async () => {
 
 vi.mock('@/api/settings.api', async () => {
   const actual = await vi.importActual<typeof SettingsApi>('@/api/settings.api')
-  return { ...actual, getSettings: vi.fn(), getApprovedEmailLogos: vi.fn() }
+  return {
+    ...actual,
+    getSettings: vi.fn(),
+    getSenderEmail: vi.fn(),
+    getApprovedEmailLogos: vi.fn(),
+  }
 })
 
 vi.mock('@/api/cstar.api', () => ({
@@ -169,6 +174,7 @@ describe('EditEvent', () => {
       event({ emailSettings: { ...configuredEmail, active: false } }),
     )
     vi.mocked(getSettings).mockResolvedValue(null)
+    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@gov.bc.ca')
     vi.mocked(getTenantUsage).mockResolvedValue({
       tenantId: 'tenant-1',
       fiscalYearStart: '2026-04-01',
@@ -429,15 +435,17 @@ describe('EditEvent', () => {
       vi.mocked(getEventById).mockResolvedValue(event({ emailSettings: configuredEmail }))
       renderPage({ initialTab: 'email', editChannel: true })
 
+      // The service-wide sender is shown; the event's own address is kept, as its reply-to.
       const senderField = await screen.findByRole('textbox', { name: /Sender email address/ })
-      await userEvent.clear(senderField)
-      await userEvent.type(senderField, 'renewals@gov.bc.ca')
+      await waitFor(() => expect(senderField).toHaveValue('notify_noreply@gov.bc.ca'))
+      await userEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+      await userEvent.click(screen.getByRole('radio', { name: 'Use tenant default' }))
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
       await waitFor(() =>
         expect(updateEventEmailSettings).toHaveBeenCalledWith('event-1', {
           active: true,
-          senderEmail: 'renewals@gov.bc.ca',
+          senderEmail: 'permits@gov.bc.ca',
           templateId: 'template-1',
           to: ['alice@gov.bc.ca'],
           cc: [],

@@ -1,7 +1,6 @@
 /** The Tenant tab fields, which are also the PATCH payload for the tenant settings route. */
 export interface TenantSettingsValues {
   alertEmail: string | null
-  defaultSenderEmail: string | null
 }
 
 /** The SMS tab fields, which are also the PATCH payload for the SMS settings route. */
@@ -33,6 +32,8 @@ export interface TenantSettings
   extends TenantSettingsValues, SmsSettingsValues, EmailSettingsValues {
   id: string
   tenantId: string
+  /** Stored but unused: every email is sent from the service-wide sender (getSenderEmail). */
+  defaultSenderEmail: string | null
   createdAt: string
   createdBy: string | null
   updatedAt: string

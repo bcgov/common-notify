@@ -723,29 +723,28 @@ describe('EventsService', () => {
       expect(mockManager.transaction).not.toHaveBeenCalled()
     })
 
-    it('rejects activating the channel with no sender email', async () => {
-      mockEventRepository.findOne.mockResolvedValueOnce(
-        buildEvent([
-          {
-            channelCode: NotificationChannel.EMAIL,
-            active: false,
-            senderEmail: null,
-            templateId,
-            isDeleted: false,
-          },
-        ]),
-      )
-      mockTemplatesRepository.findById.mockResolvedValueOnce(emailTemplate)
-
-      await expect(
-        service.updateEmailChannelSetting(tenantId, eventId, {
-          active: true,
+    it('activates the channel with no sender email, since every email has one sender', async () => {
+      const event = buildEvent([
+        {
+          channelCode: NotificationChannel.EMAIL,
+          active: false,
           senderEmail: null,
           templateId,
-          to: ['recipient@gov.bc.ca'],
-        }),
-      ).rejects.toThrow(BadRequestException)
-      expect(mockManager.transaction).not.toHaveBeenCalled()
+          recipients: [],
+          isDeleted: false,
+        } as unknown as EventChannelSetting,
+      ])
+      mockEventRepository.findOne.mockResolvedValueOnce(event).mockResolvedValueOnce(event)
+      mockTemplatesRepository.findById.mockResolvedValueOnce(emailTemplate)
+
+      await service.updateEmailChannelSetting(tenantId, eventId, {
+        active: true,
+        senderEmail: null,
+        templateId,
+        to: ['recipient@gov.bc.ca'],
+      })
+
+      expect(mockManager.transaction).toHaveBeenCalledTimes(1)
     })
 
     it('rejects activating the channel with no "to" recipients', async () => {

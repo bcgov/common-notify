@@ -102,7 +102,7 @@ describe('TemplatesService', () => {
   }
 
   const mockTenantSettingsService = {
-    resolveSenderAddress: vi.fn().mockResolvedValue('noreply@gov.bc.ca'),
+    getSenderAddress: vi.fn().mockReturnValue('noreply@gov.bc.ca'),
   }
 
   const mockEmailTemplateLayoutService = {
@@ -1173,16 +1173,15 @@ describe('TemplatesService', () => {
       expect(result.bodyType).toBe('markdown')
     })
 
-    it('previews the same from address delivery will resolve for this tenant', async () => {
+    it('previews the service-wide from address delivery sends from', async () => {
       mockRepository.findById.mockResolvedValue(mockMarkdownTemplate)
-      mockTenantSettingsService.resolveSenderAddress.mockResolvedValueOnce('permits@gov.bc.ca')
+      mockTenantSettingsService.getSenderAddress.mockReturnValueOnce('notify_noreply@gov.bc.ca')
 
       const result = await service.previewTemplate('tenant-123', 'template-123', {
         params: { userName: 'John', siteName: 'MyApp' },
       })
 
-      expect(mockTenantSettingsService.resolveSenderAddress).toHaveBeenCalledWith('tenant-123')
-      expect(result.from).toBe('permits@gov.bc.ca')
+      expect(result.from).toBe('notify_noreply@gov.bc.ca')
     })
 
     it('renders blank values, since a preview is shown while they are still being filled in', async () => {
