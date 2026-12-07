@@ -8,6 +8,7 @@ import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { NotifyConfiguration } from '../notification/entities/configuration.entity'
 import { EventNotificationResolver } from './event-notification.resolver'
+import type { EventSendAdjustments } from '../notify/schemas/notify-event-overrides'
 
 describe('EventNotificationResolver', () => {
   const eventRepository = { findOne: vi.fn() } as unknown as Repository<NotifyEvent>
@@ -284,6 +285,135 @@ describe('EventNotificationResolver', () => {
       await expect(
         resolver.resolveSend('tenant-id', 'event-id', undefined, cstarTenantId),
       ).rejects.toBeInstanceOf(UnprocessableEntityException)
+    })
+
+    describe('with overrides and augments', () => {
+      /** An event addressed to to, cc and bcc, with a CSTAR group on cc. */
+      const addressedEvent = (setting: Partial<EventChannelSetting> = {}) =>
+        eventWith({
+          recipients: [
+            recipient(EventRecipientKind.TO, 'to@gov.bc.ca'),
+            recipient(EventRecipientKind.CC, 'cc@gov.bc.ca'),
+            recipient(EventRecipientKind.BCC, 'bcc@gov.bc.ca'),
+          ] as any,
+          cstarGroups: [group(EventRecipientKind.CC, 'group-cc')] as any,
+          ...setting,
+        })
+
+      beforeEach(() => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(addressedEvent())
+        vi.mocked(cstarApiClient.getGroupMemberEmailsAsServiceAccount).mockResolvedValue([
+          'member@gov.bc.ca',
+        ])
+      })
+
+      const send = (adjustments: EventSendAdjustments, params?: Record<string, unknown>) =>
+        resolver.resolveSend('tenant-id', 'event-id', params, cstarTenantId, adjustments)
+
+      it('replaces only the overridden list, without looking up its groups', async () => {
+        const result = await send({
+          overrides: { email: { recipients: { cc: ['override@gov.bc.ca'] } } },
+        })
+
+        expect(result.email?.recipients).toEqual({
+          to: ['to@gov.bc.ca'],
+          cc: ['override@gov.bc.ca'],
+          bcc: ['bcc@gov.bc.ca'],
+        })
+        expect(cstarApiClient.getGroupMemberEmailsAsServiceAccount).not.toHaveBeenCalled()
+      })
+
+      it('empties a list overridden with []', async () => {
+        const result = await send({ overrides: { email: { recipients: { bcc: [] } } } })
+        expect(result.email?.recipients.bcc).toBeUndefined()
+        expect(result.email?.recipients.to).toEqual(['to@gov.bc.ca'])
+      })
+
+      it("adds augmented addresses to the event's lists", async () => {
+        const result = await send({
+          augments: { email: { recipients: { cc: ['extra@gov.bc.ca'] } } },
+        })
+
+        expect(result.email?.recipients.cc).toEqual([
+          'cc@gov.bc.ca',
+          'member@gov.bc.ca',
+          'extra@gov.bc.ca',
+        ])
+      })
+
+      it('removes duplicates across overrides, augments and the event, keeping the first list', async () => {
+        const result = await send({
+          overrides: { email: { recipients: { cc: ['same@gov.bc.ca'] } } },
+          augments: { email: { recipients: { to: ['Same@gov.bc.ca'], bcc: ['to@gov.bc.ca'] } } },
+        })
+
+        expect(result.email?.recipients).toEqual({
+          to: ['to@gov.bc.ca', 'Same@gov.bc.ca'],
+          bcc: ['bcc@gov.bc.ca'],
+        })
+      })
+
+      it('replaces the content, schedule and params', async () => {
+        const content = { subject: 'Hi {{name}}', body: 'Hello', renderer: 'handlebars' } as const
+        const result = await send(
+          {
+            overrides: {
+              email: {
+                content,
+                delayedSend: '2026-12-10T09:00:00Z',
+                params: { name: 'Override' },
+              },
+            },
+          },
+          { name: 'Ada', program: 'Fund' },
+        )
+
+        expect(result.params).toEqual({ name: 'Override', program: 'Fund' })
+        expect(result.email?.content).toEqual(content)
+        expect(result.email?.delayedSend).toBe('2026-12-10T09:00:00Z')
+      })
+
+      it('sends an event without a template when the content is overridden', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(addressedEvent({ templateId: null }))
+        const result = await send({ overrides: { email: { content: { templateId: 'other-id' } } } })
+        expect(result.email?.content).toEqual({ templateId: 'other-id' })
+      })
+
+      it('still rejects an inactive event', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(addressedEvent({ active: false }))
+        await expect(
+          send({ overrides: { email: { content: { templateId: 'other-id' } } } }),
+        ).rejects.toThrow('not active')
+      })
+
+      it('applies the recipient cap after augmenting', async () => {
+        vi.mocked(configurationRepository.findOne).mockResolvedValue({
+          config: { value: 4 },
+        } as any)
+        await expect(
+          send({ augments: { email: { recipients: { to: ['extra@gov.bc.ca'] } } } }),
+        ).rejects.toThrow('5 recipients, over the limit of 4')
+      })
+
+      it('refuses overrides that leave no recipients', async () => {
+        await expect(
+          send({ overrides: { email: { recipients: { to: [], cc: [], bcc: [] } } } }),
+        ).rejects.toThrow('no recipients once its overrides and augments are applied')
+      })
+
+      it('refuses an empty email override, which would suppress the only channel', async () => {
+        await expect(send({ overrides: { email: {} } })).rejects.toBeInstanceOf(
+          UnprocessableEntityException,
+        )
+        expect(eventRepository.findOne).not.toHaveBeenCalled()
+      })
+
+      it('builds the same request as before when nothing is adjusted', async () => {
+        const plain = await resolver.resolveSend('tenant-id', 'event-id', { a: 1 }, cstarTenantId)
+        const empty = await send({}, { a: 1 })
+        expect(empty).toEqual(plain)
+        expect(plain.email).not.toHaveProperty('delayedSend')
+      })
     })
   })
 

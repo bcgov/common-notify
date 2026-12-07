@@ -14,6 +14,11 @@ import { CstarApiClient } from '../../services/cstar/cstar-api.client'
 import { EventRecipientKind } from '../../enum/event-recipient-kind.enum'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
 import type { NotifySimpleRequest } from '../notify/schemas/notify-simple-request'
+import type {
+  EventEmailOverride,
+  EventRecipientLists,
+  EventSendAdjustments,
+} from '../notify/schemas/notify-event-overrides'
 
 /** Global cap on recipients per channel, seeded by V62. Mirrors EventsService. */
 const MAX_RECIPIENTS_KEY = 'event_max_recipients'
@@ -77,37 +82,40 @@ export class EventNotificationResolver {
   }
 
   /**
-   * Full send: uses recipients that are saved to the event.
+   * Full send: uses recipients that are saved to the event, changed by any `adjustments` the
+   * caller supplied. An overridden list replaces the event's list (its CSTAR groups are not looked
+   * up); an augmented list is added to whatever the list then holds.
    */
   async resolveSend(
     tenantId: string,
     eventId: string,
     params: Record<string, unknown> | undefined,
     cstarTenantId: string,
+    adjustments: EventSendAdjustments = {},
   ): Promise<NotifySimpleRequest> {
-    const setting = await this.findSendableEmailSetting(tenantId, eventId)
+    const override = adjustments.overrides?.email
+    const augment = adjustments.augments?.email?.recipients
+    if (override && Object.values(override).every((value) => value === undefined)) {
+      throw new UnprocessableEntityException(
+        'overrides.email is empty, which would suppress the email channel, and events have no ' +
+          'other channel to send on.',
+      )
+    }
+
+    const setting = await this.findSendableEmailSetting(tenantId, eventId, !override?.content)
 
     // A group on more than one list is looked up only for the first, since the dedupe below
     // would drop its members from the later lists anyway.
     const resolvedGroupIds = new Set<string>()
-    const to = await this.recipientsOfKind(
-      setting,
-      EventRecipientKind.TO,
-      cstarTenantId,
-      resolvedGroupIds,
-    )
-    const cc = await this.recipientsOfKind(
-      setting,
-      EventRecipientKind.CC,
-      cstarTenantId,
-      resolvedGroupIds,
-    )
-    const bcc = await this.recipientsOfKind(
-      setting,
-      EventRecipientKind.BCC,
-      cstarTenantId,
-      resolvedGroupIds,
-    )
+    const listOf = async (kind: EventRecipientKind, key: keyof EventRecipientLists) => {
+      const base =
+        override?.recipients?.[key] ??
+        (await this.recipientsOfKind(setting, kind, cstarTenantId, resolvedGroupIds))
+      return [...base, ...(augment?.[key] ?? [])]
+    }
+    const to = await listOf(EventRecipientKind.TO, 'to')
+    const cc = await listOf(EventRecipientKind.CC, 'cc')
+    const bcc = await listOf(EventRecipientKind.BCC, 'bcc')
 
     // Someone can sit in a typed-in address and in a group, or in two groups addressed by
     // different lists. They should be written to once, on the most prominent list that names
@@ -126,7 +134,9 @@ export class EventNotificationResolver {
 
     if (total === 0) {
       throw new UnprocessableEntityException(
-        'This event has no recipients to send to. Its CSTAR groups resolved to nobody.',
+        override?.recipients || augment
+          ? 'This send has no recipients once its overrides and augments are applied.'
+          : 'This event has no recipients to send to. Its CSTAR groups resolved to nobody.',
       )
     }
 
@@ -140,7 +150,7 @@ export class EventNotificationResolver {
       )
     }
 
-    return this.toRequest(setting, params, recipients)
+    return this.toRequest(setting, params, recipients, override)
   }
 
   /**
@@ -211,10 +221,14 @@ export class EventNotificationResolver {
     return []
   }
 
-  /** The event's live EMAIL channel setting, or the reason it cannot be sent. */
+  /**
+   * The event's live EMAIL channel setting, or the reason it cannot be sent. `requireTemplate` is
+   * false only when the caller supplies the content itself.
+   */
   private async findSendableEmailSetting(
     tenantId: string,
     eventId: string,
+    requireTemplate = true,
   ): Promise<EventChannelSetting> {
     const event = await this.eventRepository.findOne({
       where: { id: eventId, tenantId, isDeleted: false },
@@ -239,7 +253,7 @@ export class EventNotificationResolver {
       throw new UnprocessableEntityException('This event’s email notification is not active.')
     }
 
-    if (!setting.templateId) {
+    if (requireTemplate && !setting.templateId) {
       throw new UnprocessableEntityException('This event has no template to send.')
     }
 
@@ -297,14 +311,15 @@ export class EventNotificationResolver {
     return [...addresses, ...members]
   }
 
-  /** The shape the send pipeline takes. */
+  /** The shape the send pipeline takes, with any content, schedule or params the caller overrode. */
   private toRequest(
     setting: EventChannelSetting,
     params: Record<string, unknown> | undefined,
     recipients: { to: string[]; cc?: string[]; bcc?: string[] } | { mergeArray: string[][] },
+    override?: EventEmailOverride,
   ): NotifySimpleRequest {
     return {
-      params,
+      params: override?.params ? { ...params, ...override.params } : params,
       email: {
         recipients:
           'mergeArray' in recipients
@@ -317,7 +332,8 @@ export class EventNotificationResolver {
         // The sender and the header are not carried here: they have no home on this schema, and
         // adding one would expose them on the public send routes that share it. The request
         // records its event instead, and the delivery worker reads them back from that.
-        content: { templateId: setting.templateId as string },
+        content: override?.content ?? { templateId: setting.templateId as string },
+        ...(override?.delayedSend !== undefined && { delayedSend: override.delayedSend }),
       },
     } as NotifySimpleRequest
   }
