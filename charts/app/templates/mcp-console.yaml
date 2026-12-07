@@ -5,27 +5,6 @@ credentials and the tool calls; only Notify's backend may reach it.
 */}}
 {{- $name := printf "%s-mcp-console" .Release.Name }}
 {{- $dbSecretName := printf "%s-pguser-%s" .Values.global.databaseAlias .Values.mcpConsole.databaseUser }}
-{{- $dbSecret := lookup "v1" "Secret" .Release.Namespace $dbSecretName }}
-{{- if and $dbSecret $dbSecret.data }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ $name }}-db
-  namespace: {{ .Release.Namespace }}
-  labels:
-    app: mcp-console
-    app.kubernetes.io/name: mcp-console
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/managed-by: {{ .Release.Service }}
-data:
-  # Crunchy's generated passwords contain URL-reserved characters, so reuse the
-  # operator's already-encoded uri and swap in the psycopg3 driver ContextForge needs.
-  DATABASE_URL: {{ regexReplaceAll "^postgresql://" (b64dec (get $dbSecret.data "uri")) "postgresql+psycopg://" | b64enc | quote }}
-{{- else }}
-# NOTE: Secret '{{ $dbSecretName }}' not found; the console's database secret was not rendered.
-# Add the '{{ .Values.mcpConsole.databaseUser }}' user to charts/crunchy/values*.yml and deploy Crunchy first.
-{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -78,6 +57,12 @@ spec:
         - name: mcp-console
           image: {{ .Values.mcpConsole.image | quote }}
           imagePullPolicy: IfNotPresent
+          # Crunchy's generated passwords contain URL-reserved characters, so use the
+          # operator's already-encoded uri and swap in the psycopg3 driver ContextForge needs.
+          command:
+            - /bin/sh
+            - -c
+            - 'export DATABASE_URL="postgresql+psycopg://${CRUNCHY_URI#postgresql://}"; exec ./docker-entrypoint.sh'
           ports:
             - { name: http, containerPort: 4444 }
           envFrom:
@@ -86,9 +71,13 @@ spec:
             # makes every stored server credential unreadable.
             - secretRef:
                 name: {{ .Values.mcpConsole.secretName }}
-            - secretRef:
-                name: {{ $name }}-db
           env:
+            # Read at pod start, so the pod waits for the operator to create the user.
+            - name: CRUNCHY_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName | quote }}
+                  key: uri
             - { name: HOST, value: "0.0.0.0" }
             - { name: PORT, value: "4444" }
             - { name: GUNICORN_WORKERS, value: {{ .Values.mcpConsole.workers | quote }} }
