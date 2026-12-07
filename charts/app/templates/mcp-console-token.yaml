@@ -1,28 +1,34 @@
 {{- if .Values.mcpConsole.enabled }}
 {{- /*
-Notify backend's API token for the MCP console, rotated by a CronJob. The backend
-mounts the secret as a file and re-reads it, so a rotation needs no restart.
+The backend's two MCP console API tokens, rotated by a CronJob. Each has its own Secret,
+and the console enforces each token's scope:
+- runtime: list and call tools, always for a tenant;
+- admin: manage MCP servers and turn tools on or off, behind NOTIFY_ADMIN only.
+The backend mounts the Secrets as files and re-reads them, so a rotation needs no restart.
 */}}
 {{- $name := printf "%s-mcp-console-token" .Release.Name }}
 {{- $rotation := .Values.mcpConsole.tokenRotation }}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- range $kind := list "runtime" "admin" }}
+{{- $secret := printf "%s-%s" $name $kind }}
+{{- $existing := lookup "v1" "Secret" $.Release.Namespace $secret }}
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ $name }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ $secret }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     app: mcp-console
     app.kubernetes.io/name: mcp-console
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
 # The rotation job owns the contents; carry them over so an upgrade never resets the token.
 {{- if and $existing $existing.data }}
 data:
   {{- toYaml $existing.data | nindent 2 }}
 {{- else }}
 data: {}
+{{- end }}
 {{- end }}
 ---
 apiVersion: v1
@@ -31,7 +37,7 @@ metadata:
   name: {{ $name }}-rotate
   namespace: {{ .Release.Namespace }}
 ---
-# Read and update the token secret only.
+# Read and update the two token secrets only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -40,7 +46,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: [{{ $name | quote }}]
+    resourceNames: [{{ printf "%s-runtime" $name | quote }}, {{ printf "%s-admin" $name | quote }}]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -99,7 +105,8 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.mcpConsole.secretName }}
                       key: PLATFORM_ADMIN_PASSWORD
-                - { name: MCP_CONSOLE_TOKEN_SECRET, value: {{ $name | quote }} }
+                - { name: MCP_CONSOLE_RUNTIME_TOKEN_SECRET, value: "{{ $name }}-runtime" }
+                - { name: MCP_CONSOLE_ADMIN_TOKEN_SECRET, value: "{{ $name }}-admin" }
                 - { name: MCP_CONSOLE_TOKEN_PREFIX, value: "{{ .Release.Name }}-notify-backend-" }
                 - { name: EXPIRES_IN_DAYS, value: {{ $rotation.expiresInDays | quote }} }
                 - { name: ROTATE_AFTER_DAYS, value: {{ $rotation.rotateAfterDays | quote }} }

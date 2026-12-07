@@ -4,14 +4,35 @@ import { describeError } from '../common/utils/describe-error'
 import { kubernetesSecretData, SecretData } from './kubernetes-secret'
 
 /**
- * Keeps the backend's MCP console API token current. Run by the mcp-console-token-rotate
+ * Keeps the backend's two MCP console API tokens current. Run by the mcp-console-token-rotate
  * CronJob.
  *
- * When the token in the Secret is missing, rejected by the console, or older than
- * rotateAfterDays, a new one is created and written to the Secret, and only then are this
- * release's older tokens beyond the newest keepTokens revoked. The backend mounts the Secret
- * and re-reads it, so it switches without a restart while the previous token still works.
+ * Each token lives in its own Secret. When one is missing, rejected by the console, or older
+ * than rotateAfterDays, a new one is created and written to its Secret, and only then are that
+ * kind's older tokens beyond the newest keepTokens revoked. The backend mounts the Secrets and
+ * re-reads them, so it switches without a restart while the previous token still works.
  */
+
+/**
+ * What each token may do; the console enforces these scopes.
+ * - runtime: list and call tools, always for a tenant. Event setup, event delivery from an API
+ *   key, and an admin testing a tool as their selected tenant.
+ * - admin: manage MCP servers and turn tools on or off, behind NOTIFY_ADMIN only. It cannot
+ *   call tools, so it never reads tenant data.
+ */
+export const TOKEN_PERMISSIONS = {
+  runtime: ['tools.read', 'tools.execute'],
+  admin: [
+    'gateways.create',
+    'gateways.read',
+    'gateways.update',
+    'gateways.delete',
+    'tools.read',
+    'tools.update',
+  ],
+} as const
+
+export type TokenKind = keyof typeof TOKEN_PERMISSIONS
 
 export interface StoredToken {
   token: string
@@ -41,14 +62,19 @@ export interface ConsoleTokens {
     session: string,
     name: string,
     expiresInDays: number,
+    permissions: readonly string[],
   ): Promise<Omit<StoredToken, 'createdAt'>>
   list(session: string): Promise<ConsoleToken[]>
   revoke(session: string, id: string): Promise<void>
 }
 
 export interface RotationSettings {
-  /** PR environments share one console database, so each release only manages its own tokens. */
+  /**
+   * Unique per release and token kind: PR environments share one console database, so each
+   * release only manages its own tokens of that kind.
+   */
   prefix: string
+  permissions: readonly string[]
   expiresInDays: number
   rotateAfterDays: number
   keepTokens: number
@@ -107,6 +133,7 @@ export async function rotateMcpConsoleToken(
     session,
     tokenName(settings.prefix, now),
     settings.expiresInDays,
+    settings.permissions,
   )
   // Publish the new token before revoking anything, so the backend always holds a valid one.
   await secret.write({ ...created, createdAt: now.toISOString() })
@@ -167,23 +194,24 @@ export function consoleTokens(
 
   return {
     async isAccepted(token) {
-      // API tokens may not call /tokens, so check an endpoint the backend itself uses.
-      const response = await fetchFn(`${baseUrl}/gateways`, {
+      // API tokens may not call /tokens; both kinds hold tools.read.
+      const response = await fetchFn(`${baseUrl}/tools`, {
         headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       })
       if (response.status === 401 || response.status === 403) return false
-      if (!response.ok) throw new Error(`GET /gateways failed: HTTP ${response.status}`)
+      if (!response.ok) throw new Error(`GET /tools failed: HTTP ${response.status}`)
       return true
     },
     async adminSession() {
       const response = await call('POST', '/auth/email/login', undefined, admin)
       return ((await response.json()) as { access_token: string }).access_token
     },
-    async create(session, name, expiresInDays) {
+    async create(session, name, expiresInDays, permissions) {
       const response = await call('POST', '/tokens', session, {
         name,
         description: 'Notify backend. Rotated automatically; do not use elsewhere.',
         expires_in_days: expiresInDays,
+        scope: { permissions },
       })
       const body = (await response.json()) as {
         access_token: string
@@ -219,33 +247,54 @@ function requiredEnv(names: string[]): Record<string, string> {
   return Object.fromEntries(names.map((name) => [name, process.env[name] as string]))
 }
 
+const SECRET_ENV: Record<TokenKind, string> = {
+  runtime: 'MCP_CONSOLE_RUNTIME_TOKEN_SECRET',
+  admin: 'MCP_CONSOLE_ADMIN_TOKEN_SECRET',
+}
+
 async function main(logger: Logger): Promise<void> {
   const env = requiredEnv([
     'MCP_CONSOLE_URL',
     'PLATFORM_ADMIN_EMAIL',
     'PLATFORM_ADMIN_PASSWORD',
-    'MCP_CONSOLE_TOKEN_SECRET',
     'MCP_CONSOLE_TOKEN_PREFIX',
+    ...Object.values(SECRET_ENV),
   ])
-  const result = await rotateMcpConsoleToken(
-    tokenSecret(kubernetesSecretData(env.MCP_CONSOLE_TOKEN_SECRET)),
-    consoleTokens(env.MCP_CONSOLE_URL.replace(/\/$/, ''), {
-      email: env.PLATFORM_ADMIN_EMAIL,
-      password: env.PLATFORM_ADMIN_PASSWORD,
-    }),
-    {
-      prefix: env.MCP_CONSOLE_TOKEN_PREFIX,
-      expiresInDays: Number(process.env.EXPIRES_IN_DAYS ?? 30),
-      rotateAfterDays: Number(process.env.ROTATE_AFTER_DAYS ?? 20),
-      keepTokens: Number(process.env.KEEP_TOKENS ?? 2),
-    },
-  )
+  const client = consoleTokens(env.MCP_CONSOLE_URL.replace(/\/$/, ''), {
+    email: env.PLATFORM_ADMIN_EMAIL,
+    password: env.PLATFORM_ADMIN_PASSWORD,
+  })
+  let failed = false
+  // One kind failing must not stop the other from being kept current.
+  for (const kind of Object.keys(TOKEN_PERMISSIONS) as TokenKind[]) {
+    try {
+      const result = await rotateMcpConsoleToken(
+        tokenSecret(kubernetesSecretData(env[SECRET_ENV[kind]])),
+        client,
+        {
+          prefix: `${env.MCP_CONSOLE_TOKEN_PREFIX}${kind}-`,
+          permissions: TOKEN_PERMISSIONS[kind],
+          expiresInDays: Number(process.env.EXPIRES_IN_DAYS ?? 30),
+          rotateAfterDays: Number(process.env.ROTATE_AFTER_DAYS ?? 20),
+          keepTokens: Number(process.env.KEEP_TOKENS ?? 2),
+        },
+      )
+      logResult(logger, kind, result)
+    } catch (error) {
+      logger.error(`${kind} token rotation failed: ${describeError(error)}`)
+      failed = true
+    }
+  }
+  if (failed) throw new Error('one or more tokens could not be rotated')
+}
+
+function logResult(logger: Logger, kind: TokenKind, result: RotationResult): void {
   if (result.outcome === 'unchanged') {
-    logger.log(`No rotation needed: ${result.reason}`)
+    logger.log(`${kind}: no rotation needed (${result.reason})`)
     return
   }
-  logger.log(`Rotated (${result.reason}): stored token ${result.tokenId}`)
-  result.revoked.forEach((name) => logger.log(`Revoked ${name}`))
+  logger.log(`${kind}: rotated (${result.reason}), stored token ${result.tokenId}`)
+  result.revoked.forEach((name) => logger.log(`${kind}: revoked ${name}`))
 }
 
 if (require.main === module) {
