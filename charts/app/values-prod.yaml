@@ -80,3 +80,26 @@ cstarMcp:
   pdb:
     enabled: true
     minAvailable: 1
+
+# MCP console (IBM ContextForge): MCP server registry, encrypted server credentials
+# and tool calls. Database user/db 'mcp-console' is defined in charts/crunchy/values*.yml.
+mcpConsole:
+  enabled: false  # Off until Notify calls the console; needs mcp-console-secrets in f6bc3f-prod first.
+  image: ghcr.io/ibm/mcp-context-forge:v1.1.2
+  # AUTH_ENCRYPTION_SECRET, JWT_SECRET_KEY, PLATFORM_ADMIN_PASSWORD, BASIC_AUTH_PASSWORD,
+  # DEFAULT_USER_PASSWORD. Passwords need 12+ characters with mixed character classes.
+  secretName: mcp-console-secrets
+  databaseUser: mcp-console
+  # Login identity only; ContextForge rejects reserved domains such as .local.
+  adminEmail: mcp-console-admin@gov.bc.ca
+  replicaCount: 2
+  deploymentStrategy: RollingUpdate
+  workers: 2
+  # OpenShift Silver service network, where in-cluster MCP servers resolve.
+  ssrfAllowedNetworks: ["10.98.0.0/16"]
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: 1000m, memory: 1Gi }
+  pdb:
+    enabled: true
+    minAvailable: 1

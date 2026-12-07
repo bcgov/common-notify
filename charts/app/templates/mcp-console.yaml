@@ -1,0 +1,217 @@
+{{- if .Values.mcpConsole.enabled }}
+{{- /*
+MCP console (IBM ContextForge). Owns the MCP server registry, the encrypted server
+credentials and the tool calls; only Notify's backend may reach it.
+*/}}
+{{- $name := printf "%s-mcp-console" .Release.Name }}
+{{- $dbSecretName := printf "%s-pguser-%s" .Values.global.databaseAlias .Values.mcpConsole.databaseUser }}
+{{- $dbSecret := lookup "v1" "Secret" .Release.Namespace $dbSecretName }}
+{{- if and $dbSecret $dbSecret.data }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  # Crunchy's generated passwords contain URL-reserved characters, so reuse the
+  # operator's already-encoded uri and swap in the psycopg3 driver ContextForge needs.
+  DATABASE_URL: {{ regexReplaceAll "^postgresql://" (b64dec (get $dbSecret.data "uri")) "postgresql+psycopg://" | b64enc | quote }}
+{{- else }}
+# NOTE: Secret '{{ $dbSecretName }}' not found; the console's database secret was not rendered.
+# Add the '{{ .Values.mcpConsole.databaseUser }}' user to charts/crunchy/values*.yml and deploy Crunchy first.
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: {{ .Values.mcpConsole.replicaCount }}
+  strategy:
+    type: {{ .Values.mcpConsole.deploymentStrategy }}
+    {{- if eq .Values.mcpConsole.deploymentStrategy "RollingUpdate" }}
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- end }}
+  selector:
+    matchLabels:
+      app: mcp-console
+      app.kubernetes.io/name: mcp-console
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: mcp-console
+        app.kubernetes.io/name: mcp-console
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+      {{- if gt (int .Values.mcpConsole.replicaCount) 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: mcp-console
+                    app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- end }}
+      containers:
+        - name: mcp-console
+          image: {{ .Values.mcpConsole.image | quote }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 4444 }
+          envFrom:
+            # AUTH_ENCRYPTION_SECRET, JWT_SECRET_KEY, PLATFORM_ADMIN_PASSWORD,
+            # BASIC_AUTH_PASSWORD, DEFAULT_USER_PASSWORD. Changing AUTH_ENCRYPTION_SECRET
+            # makes every stored server credential unreadable.
+            - secretRef:
+                name: {{ .Values.mcpConsole.secretName }}
+            - secretRef:
+                name: {{ $name }}-db
+          env:
+            - { name: HOST, value: "0.0.0.0" }
+            - { name: PORT, value: "4444" }
+            - { name: GUNICORN_WORKERS, value: {{ .Values.mcpConsole.workers | quote }} }
+            - { name: PLATFORM_ADMIN_EMAIL, value: {{ .Values.mcpConsole.adminEmail | quote }} }
+            - { name: AUTH_REQUIRED, value: "true" }
+            # Notify's admin screen is the UI; the console exposes only its admin API.
+            - { name: MCPGATEWAY_UI_ENABLED, value: "false" }
+            - { name: MCPGATEWAY_ADMIN_API_ENABLED, value: "true" }
+            # The CSTAR adapter scopes every call by tenant.
+            - { name: ENABLE_HEADER_PASSTHROUGH, value: "true" }
+            - { name: DEFAULT_PASSTHROUGH_HEADERS, value: '["X-Tenant-Id"]' }
+            # Private ranges are blocked by default; in-cluster MCP servers resolve to service IPs.
+            - { name: SSRF_ALLOWED_NETWORKS, value: {{ .Values.mcpConsole.ssrfAllowedNetworks | toJson | quote }} }
+            # Shared through Postgres so replicas agree without needing Redis.
+            - { name: CACHE_TYPE, value: "database" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          # Schema migrations run on first start and can take a minute.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.mcpConsole.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  selector:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: http, port: 4444, targetPort: http }
+---
+# Only Notify's backend may call the console; its admin API can register servers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  podSelector:
+    matchLabels:
+      app: mcp-console
+      app.kubernetes.io/name: mcp-console
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "backend.selectorLabels" . | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 4444 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-to-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  podSelector:
+    matchLabels:
+      postgres-operator.crunchydata.com/cluster: {{ .Values.global.databaseAlias }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: mcp-console
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - { protocol: TCP, port: 5432 }
+{{- if .Values.mcpConsole.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-console
+    app.kubernetes.io/name: mcp-console
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  minAvailable: {{ .Values.mcpConsole.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: mcp-console
+      app.kubernetes.io/name: mcp-console
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+{{- end }}
