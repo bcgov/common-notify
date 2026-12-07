@@ -163,7 +163,7 @@ spec:
   ports:
     - { name: http, port: 4444, targetPort: http }
 ---
-# Only Notify's backend may call the console; its admin API can register servers.
+# Only Notify's backend and the token rotation job may call the console; its admin API can register servers.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -186,6 +186,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "backend.selectorLabels" . | nindent 14 }}
+        # Rotates the backend's API token (mcp-console-token.yaml).
+        - podSelector:
+            matchLabels:
+              app: mcp-console-token-rotate
+              app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
         - { protocol: TCP, port: 4444 }
 ---

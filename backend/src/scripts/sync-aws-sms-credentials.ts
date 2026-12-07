@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import { Logger } from '@nestjs/common'
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
 import {
@@ -7,6 +6,7 @@ import {
   SECRET_ACCESS_KEY,
 } from '../adapters/implementations/delivery/sms/aws/aws-sms-credentials'
 import { describeError } from '../common/utils/describe-error'
+import { kubernetesSecretData } from './kubernetes-secret'
 
 /**
  * Copies the SMS IAM user's current access key from Parameter Store into the Secret the backend
@@ -58,57 +58,32 @@ export function parameterStoreKeyFetcher(region: string, parameterName: string):
   }
 }
 
-const SERVICE_ACCOUNT_DIR = '/var/run/secrets/kubernetes.io/serviceaccount'
-
-/**
- * The Secret, through the Kubernetes API with the pod's service account token. The API server's
- * CA comes from NODE_EXTRA_CA_CERTS, set on the CronJob.
- */
+/** The Secret the backend mounts, holding the two key fields. */
 export function kubernetesSecret(
   name: string,
   fetchFn: typeof fetch = fetch,
-  serviceAccountDir = SERVICE_ACCOUNT_DIR,
+  serviceAccountDir?: string,
 ): CredentialsSecret {
-  const request = async (method: 'GET' | 'PATCH', body?: unknown) => {
-    const [namespace, token] = await Promise.all([
-      readFile(`${serviceAccountDir}/namespace`, 'utf8'),
-      readFile(`${serviceAccountDir}/token`, 'utf8'),
-    ])
-    const url = `https://kubernetes.default.svc/api/v1/namespaces/${namespace.trim()}/secrets/${name}`
-    const response = await fetchFn(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token.trim()}`,
-        'Content-Type': 'application/merge-patch+json',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    if (!response.ok) {
-      throw new Error(`${method} secret ${name} failed: HTTP ${response.status}`)
-    }
-    return (await response.json()) as { data?: Record<string, string> }
-  }
+  const secret = kubernetesSecretData(name, fetchFn, serviceAccountDir)
 
-  const decode = (data: Record<string, string> | undefined, key: string) => {
-    const value = data?.[key]
+  const required = (data: Record<string, string>, key: string) => {
+    const value = data[key]?.trim()
     if (!value) throw new Error(`Secret ${name} has no ${key}`)
-    return Buffer.from(value, 'base64').toString('utf8').trim()
+    return value
   }
 
   return {
     async read() {
-      const { data } = await request('GET')
+      const data = await secret.read()
       return {
-        accessKeyId: decode(data, ACCESS_KEY_ID),
-        secretAccessKey: decode(data, SECRET_ACCESS_KEY),
+        accessKeyId: required(data, ACCESS_KEY_ID),
+        secretAccessKey: required(data, SECRET_ACCESS_KEY),
       }
     },
     async write(key) {
-      await request('PATCH', {
-        data: {
-          [ACCESS_KEY_ID]: Buffer.from(key.accessKeyId).toString('base64'),
-          [SECRET_ACCESS_KEY]: Buffer.from(key.secretAccessKey).toString('base64'),
-        },
+      await secret.patch({
+        [ACCESS_KEY_ID]: key.accessKeyId,
+        [SECRET_ACCESS_KEY]: key.secretAccessKey,
       })
     },
   }

@@ -274,6 +274,13 @@ spec:
                   key: MCP_API_KEY
                   optional: true
             {{- end }}
+            {{- if .Values.mcpConsole.enabled }}
+            - name: MCP_CONSOLE_URL
+              value: "http://{{ .Release.Name }}-mcp-console:4444"
+            # Rotated by mcp-console-token.yaml; read the file per request rather than caching it.
+            - name: MCP_CONSOLE_TOKEN_FILE
+              value: /run/secrets/mcp-console/token
+            {{- end }}
             - name: CSTAR_API_URL
               valueFrom:
                 secretKeyRef:
@@ -337,6 +344,12 @@ spec:
             - name: aws-sms-credentials
               mountPath: /run/secrets/aws-sms
               readOnly: true
+            {{- if .Values.mcpConsole.enabled }}
+            # Mounted whole, never with subPath, so a rotated token appears without a restart.
+            - name: mcp-console-token
+              mountPath: /run/secrets/mcp-console
+              readOnly: true
+            {{- end }}
       volumes:
         - name: email-logo-seed-assets
           emptyDir: {}
@@ -345,6 +358,13 @@ spec:
           secret:
             secretName: {{ .Values.backend.awsSms.credentialsSecret | quote }}
             optional: true
+        {{- if .Values.mcpConsole.enabled }}
+        # Empty until the rotation job's first run; the token file is absent until then.
+        - name: mcp-console-token
+          secret:
+            secretName: "{{ .Release.Name }}-mcp-console-token"
+            optional: true
+        {{- end }}
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
