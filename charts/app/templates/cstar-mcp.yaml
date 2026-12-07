@@ -124,6 +124,13 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "backend.selectorLabels" . | nindent 14 }}
+        {{- if .Values.mcpConsole.enabled }}
+        # The MCP console discovers the adapter's tools and makes the tool calls.
+        - podSelector:
+            matchLabels:
+              app: mcp-console
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
       ports:
         - { protocol: TCP, port: 3101 }
 {{- if .Values.cstarMcp.pdb.enabled }}
