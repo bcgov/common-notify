@@ -5,6 +5,7 @@ BEGIN;
 
 CREATE TABLE notify.tenant_tutorial (
   tenant_id UUID NOT NULL,
+  get_started_visited BOOLEAN NOT NULL DEFAULT false,
   tenant_settings_visited BOOLEAN NOT NULL DEFAULT false,
   template_created BOOLEAN NOT NULL DEFAULT false,
   event_created BOOLEAN NOT NULL DEFAULT false,
@@ -38,6 +39,8 @@ COMMENT ON TABLE notify.tenant_tutorial IS
   'Tenant-wide progress through the Homepage "Set up your notifications" checklist. One row per tenant, created on first write; a missing row means no step is done.';
 COMMENT ON COLUMN notify.tenant_tutorial.tenant_id IS
   'Tenant the progress belongs to. Also the primary key. Cascade deleted with the tenant.';
+COMMENT ON COLUMN notify.tenant_tutorial.get_started_visited IS
+  'True once a template editor or operations admin opened the Get Started page, or ticked the "Review the Get Started page" step.';
 COMMENT ON COLUMN notify.tenant_tutorial.tenant_settings_visited IS
   'True once a template editor or operations admin opened the Settings page, or ticked the "Set up your tenant" step.';
 COMMENT ON COLUMN notify.tenant_tutorial.template_created IS
