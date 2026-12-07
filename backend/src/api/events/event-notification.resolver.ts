@@ -6,7 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Repository } from 'typeorm'
+import { Raw, Repository } from 'typeorm'
 import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { NotifyConfiguration } from '../notification/entities/configuration.entity'
@@ -60,6 +60,21 @@ export class EventNotificationResolver {
     private readonly configurationRepository: Repository<NotifyConfiguration>,
     private readonly mcpGroups: McpGroupsService,
   ) {}
+
+  /** Resolve only within the authenticated tenant; never expose another tenant's event. */
+  async resolveEventId(tenantId: string, eventShortName: string): Promise<string> {
+    const event = await this.eventRepository.findOne({
+      where: {
+        tenantId,
+        isDeleted: false,
+        eventShortName: Raw((column) => `LOWER(${column}) = :eventShortName`, {
+          eventShortName: eventShortName.trim().toLowerCase(),
+        }),
+      },
+    })
+    if (!event) throw new NotFoundException('Event not found')
+    return event.id
+  }
 
   /**
    * Full send: uses recipients that are saved to the event.

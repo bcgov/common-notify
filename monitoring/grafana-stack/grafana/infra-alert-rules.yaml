@@ -404,7 +404,11 @@ groups:
   # Completed/Error and would otherwise register as "not ready" and fire a
   # permanent false-positive:
   #   Postgres primary : pg-<id>-crunchy-db-<hash>-0   (regex: pg-.*-crunchy-db-.*)
-  #   Redis master     : common-notify-redis-master-0  (regex: common-notify-redis-master-.*)
+  #   Redis nodes      : common-notify-redis-node-{0,1,2} (regex: common-notify-redis-node-.*)
+  #   Redis runs under Sentinel with quorum 2 (CCP-6557), so readiness is counted
+  #   rather than maxed: 3 or 2 ready is healthy, 1 or 0 is not. At 1 ready there
+  #   is no quorum, so a lone pod cannot be promoted and cannot survive another
+  #   loss - whether or not it happens to be the master, writes are at an end.
   # =========================================================================
 
   - orgId: 1
@@ -464,13 +468,21 @@ groups:
             model:
               editorMode: code
               expr: |
-                max by (namespace) (
+                count by (namespace) (
                   kube_pod_status_ready{
                     namespace=~"f6bc3f-(test|prod)",
                     condition="true",
-                    pod=~"common-notify-redis-master-.*"
+                    pod=~"common-notify-redis-node-.*"
+                  } == 1
+                )
+                or
+                count by (namespace) (
+                  kube_pod_status_ready{
+                    namespace=~"f6bc3f-(test|prod)",
+                    condition="true",
+                    pod=~"common-notify-redis-node-.*"
                   }
-                ) < 1
+                ) * 0
               instant: true
               refId: A
           - refId: C
@@ -479,16 +491,16 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: { type: lt, params: [1] }
+                - evaluator: { type: lt, params: [2] }
               refId: C
         labels:
           severity: critical
           service: common-notify
           component: redis
         annotations:
-          short: "{{ $labels.namespace }} Redis has no ready pod"
+          short: "{{ $labels.namespace }} Redis down to {{ printf \"%.0f\" $values.A.Value }} ready pod(s)"
           summary: "Redis unavailable: {{ $labels.namespace }}"
-          description: "No ready Redis pod in {{ $labels.namespace }} for 3+ minutes — the queue/cache backend is unavailable."
+          description: "Only {{ printf \"%.0f\" $values.A.Value }} of 3 Redis pods ready in {{ $labels.namespace }} for 3+ minutes. Sentinel quorum is 2, so below that no replica can be promoted: if the surviving pod is not the master it is read-only, and if it is the master it cannot be replaced. Either way writes are failing or one loss away from failing."
 
   # =========================================================================
   # RESOURCE USAGE — reads the PLATFORM monitoring stack, not our Prometheus

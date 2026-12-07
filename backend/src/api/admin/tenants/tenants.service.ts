@@ -121,6 +121,17 @@ export class TenantsService {
     return this.tenantRepository.find()
   }
 
+  /** Lightweight directory for admin tenant selectors. */
+  listOptions(): Promise<Array<Pick<Tenant, 'id' | 'name'>>> {
+    return this.tenantRepository
+      .createQueryBuilder('tenant')
+      .select(['tenant.id', 'tenant.name'])
+      .where('tenant.isDeleted = :deleted', { deleted: false })
+      .orderBy('LOWER(tenant.name)', 'ASC')
+      .addOrderBy('tenant.id', 'ASC')
+      .getMany()
+  }
+
   /**
    * Get a single tenant by ID
    * @param id Tenant ID (UUID)
