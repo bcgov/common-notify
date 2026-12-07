@@ -53,6 +53,35 @@ spec:
                     app: mcp-console
                     app.kubernetes.io/instance: {{ .Release.Name }}
       {{- end }}
+      initContainers:
+        # The operator leaves postgres as the database owner, and Postgres 15+ only lets
+        # the owner create in public. A schema named after the user is first on the default
+        # search_path ("$user", public), so ContextForge's tables land there.
+        - name: create-schema
+          image: {{ .Values.mcpConsole.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import os, psycopg
+              from psycopg import sql
+              with psycopg.connect(os.environ["CRUNCHY_URI"], autocommit=True) as conn:
+                  user = conn.execute("SELECT current_user").fetchone()[0]
+                  conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION CURRENT_USER").format(sql.Identifier(user)))
+          env:
+            - name: CRUNCHY_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName | quote }}
+                  key: uri
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
       containers:
         - name: mcp-console
           image: {{ .Values.mcpConsole.image | quote }}
