@@ -1,4 +1,27 @@
-import type { NotifyContent } from './notify-content'
+import { applyDecorators } from '@nestjs/common'
+import { Type } from 'class-transformer'
+import {
+  Equals,
+  IsDefined,
+  IsObject,
+  IsOptional,
+  ValidateBy,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator'
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiSchema,
+  getSchemaPath,
+  PickType,
+} from '@nestjs/swagger'
+import { ApiOneOfOptional } from './api-one-of.decorator'
+import { NotifyContent, NotifyEmailInlineContent, NotifyTemplateContent } from './notify-content'
+import { NotifyEmailRecipients } from './notify-email-recipients'
+import { IsFutureDateString } from './validators/date-string.validator'
+import { ValidateTemplateOrRenderer } from './validators/template-or-renderer.validator'
 
 /** Recipient lists a caller can replace or add to on an event send. */
 export interface EventRecipientLists {
@@ -28,4 +51,139 @@ export interface EventEmailOverride {
 export interface EventSendAdjustments {
   overrides?: { email?: EventEmailOverride }
   augments?: { email?: { recipients?: EventRecipientLists } }
+}
+
+const SMS_NOT_SUPPORTED = 'sms is not yet supported for event sends'
+
+/**
+ * Accepts the field only so it can be refused with a reason. Without it, forbidNonWhitelisted
+ * would still refuse it, but only as "property should not exist". Not documented in Swagger.
+ */
+const NotSupported = (message: string) =>
+  applyDecorators(
+    ValidateIf((_object, value) => value !== undefined),
+    Equals(undefined, { message }),
+  )
+
+/** Content that replaces the event's template has to render something, as notifysimple requires. */
+const RendersSomething = () =>
+  ValidateBy({
+    name: 'rendersSomething',
+    validator: {
+      validate: (content: NotifyContent | undefined) =>
+        !content || !!(content.templateId || content.subject || content.body),
+      defaultMessage: () => 'content must provide a templateId or inline content (subject/body)',
+    },
+  })
+
+@ApiSchema({
+  name: 'EventEmailRecipients',
+  description: 'Recipient lists for one event send. Supply only the lists to change.',
+})
+export class NotifyEventEmailRecipients
+  extends PickType(NotifyEmailRecipients, ['to', 'cc', 'bcc'] as const)
+  implements EventRecipientLists
+{
+  @NotSupported('mergeArray is not supported on event sends')
+  mergeArray?: never
+}
+
+@ApiSchema({
+  name: 'EventEmailOverride',
+  description:
+    'Replaces parts of the event’s email for this send. Anything not supplied comes from the event.',
+})
+@ValidateTemplateOrRenderer()
+@ApiExtraModels(NotifyTemplateContent, NotifyEmailInlineContent)
+export class NotifyEventEmailOverride implements EventEmailOverride {
+  @ApiPropertyOptional({
+    type: NotifyEventEmailRecipients,
+    description:
+      'Each list supplied replaces the event’s list of that name, and an empty list clears it. ' +
+      'The event’s CSTAR groups on a replaced list are not used.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventEmailRecipients)
+  recipients?: NotifyEventEmailRecipients
+
+  @ApiOneOfOptional({
+    description: 'Replaces the event’s template: another stored email template, or inline content.',
+    oneOf: [
+      { $ref: getSchemaPath(NotifyTemplateContent) },
+      { $ref: getSchemaPath(NotifyEmailInlineContent) },
+    ],
+  })
+  @IsOptional()
+  @ValidateNested()
+  @RendersSomething()
+  @Type(() => NotifyContent)
+  content?: NotifyContent
+
+  @ApiPropertyOptional({
+    description:
+      'Hold the message until this time. Accepts ISO 8601 and other common date formats.',
+    example: '2027-06-01T16:00:00Z',
+  })
+  @IsOptional()
+  @IsFutureDateString()
+  delayedSend?: string
+
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description: 'Template values for the email, merged over the top-level params.',
+    example: { firstName: 'Alice' },
+  })
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, unknown>
+
+  @NotSupported('attachments are not supported on event sends')
+  attachments?: never
+}
+
+@ApiSchema({
+  name: 'EventOverrides',
+  description: 'Replaces parts of the event’s settings for this send. Email only.',
+})
+export class NotifyEventOverrides {
+  @ApiPropertyOptional({ type: NotifyEventEmailOverride })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventEmailOverride)
+  email?: NotifyEventEmailOverride
+
+  @NotSupported(SMS_NOT_SUPPORTED)
+  sms?: never
+}
+
+@ApiSchema({
+  name: 'EventEmailAugment',
+  description: 'Adds to the event’s email for this send.',
+})
+export class NotifyEventEmailAugment {
+  @ApiProperty({
+    type: NotifyEventEmailRecipients,
+    description: 'Addresses added to the end of the event’s lists. Duplicates are sent once.',
+  })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => NotifyEventEmailRecipients)
+  recipients: NotifyEventEmailRecipients
+}
+
+@ApiSchema({
+  name: 'EventAugments',
+  description: 'Adds to the event’s settings for this send. Email only.',
+})
+export class NotifyEventAugments {
+  @ApiPropertyOptional({ type: NotifyEventEmailAugment })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventEmailAugment)
+  email?: NotifyEventEmailAugment
+
+  @NotSupported(SMS_NOT_SUPPORTED)
+  sms?: never
 }

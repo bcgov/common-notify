@@ -1,4 +1,9 @@
-import { ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common'
 import type { MockInstance } from 'vitest'
 import { Repository } from 'typeorm'
 import { CstarApiClient } from '../../services/cstar/cstar-api.client'
@@ -8,6 +13,7 @@ import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { NotifyConfiguration } from '../notification/entities/configuration.entity'
 import { EventNotificationResolver } from './event-notification.resolver'
+import { TemplatesRepository } from '../templates/templates.repository'
 import type { EventSendAdjustments } from '../notify/schemas/notify-event-overrides'
 
 describe('EventNotificationResolver', () => {
@@ -21,12 +27,14 @@ describe('EventNotificationResolver', () => {
   const cstarApiClient = {
     getGroupMemberEmailsAsServiceAccount: vi.fn(),
   } as unknown as CstarApiClient
+  const templatesRepository = { findById: vi.fn() } as unknown as TemplatesRepository
 
   const resolver = new EventNotificationResolver(
     eventRepository,
     channelSettingRepository,
     configurationRepository,
     cstarApiClient,
+    templatesRepository,
   )
 
   const cstarTenantId = 'external-tenant-id'
@@ -305,6 +313,9 @@ describe('EventNotificationResolver', () => {
         vi.mocked(cstarApiClient.getGroupMemberEmailsAsServiceAccount).mockResolvedValue([
           'member@gov.bc.ca',
         ])
+        vi.mocked(templatesRepository.findById).mockResolvedValue({
+          channelCode: NotificationChannel.EMAIL,
+        } as any)
       })
 
       const send = (adjustments: EventSendAdjustments, params?: Record<string, unknown>) =>
@@ -377,6 +388,21 @@ describe('EventNotificationResolver', () => {
         vi.mocked(eventRepository.findOne).mockResolvedValue(addressedEvent({ templateId: null }))
         const result = await send({ overrides: { email: { content: { templateId: 'other-id' } } } })
         expect(result.email?.content).toEqual({ templateId: 'other-id' })
+        expect(templatesRepository.findById).toHaveBeenCalledWith('tenant-id', 'other-id')
+      })
+
+      it("refuses an overriding template that is not one of the tenant's", async () => {
+        vi.mocked(templatesRepository.findById).mockResolvedValue(null)
+        await expect(
+          send({ overrides: { email: { content: { templateId: 'other-id' } } } }),
+        ).rejects.toBeInstanceOf(NotFoundException)
+      })
+
+      it('refuses an overriding template for another channel', async () => {
+        vi.mocked(templatesRepository.findById).mockResolvedValue({ channelCode: 'SMS' } as any)
+        await expect(
+          send({ overrides: { email: { content: { templateId: 'other-id' } } } }),
+        ).rejects.toBeInstanceOf(BadRequestException)
       })
 
       it('still rejects an inactive event', async () => {

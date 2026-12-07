@@ -486,8 +486,38 @@ describe('Notify preview HTTP pipeline', () => {
         eventId,
         { name: 'Alice' },
         'cstar-tenant-1',
+        { overrides: undefined, augments: undefined },
       )
       expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
+    })
+
+    it('resolves the event with the overrides and augments the send would use', async () => {
+      const recipients = { to: ['alice@example.com'], cc: ['extra@example.com'] }
+      const content = { subject: 'Override', body: 'Inline body' }
+      resolver.resolveSend.mockResolvedValue({ email: { recipients, content } })
+      const overrides = { email: { content } }
+      const augments = { email: { recipients: { cc: ['extra@example.com'] } } }
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        overrides,
+        augments,
+      }).expect(200)
+
+      expect(response.body.email).toEqual([
+        {
+          recipients,
+          content: expect.objectContaining({ subject: 'Override', body: 'Inline body' }),
+        },
+      ])
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ overrides, augments })
+    })
+
+    it('rejects an SMS override before resolving the event', async () => {
+      await postEvent({ notificationEventType: 'permit-approved', overrides: { sms: {} } }).expect(
+        400,
+      )
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
 
     it('passes an unknown short name through as 404', async () => {

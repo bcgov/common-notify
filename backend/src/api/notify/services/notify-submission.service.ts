@@ -19,7 +19,10 @@ import type { SafelistCandidate } from '../../safelist/safelist.service'
 import { EventNotificationResolver } from '../../events/event-notification.resolver'
 import { NotifySimpleRequest } from '../schemas/notify-simple-request'
 import type { ProcessedNotifySimpleRequest } from '../schemas/stored-notify-attachment'
-import type { NotifyEventTestSendRequest } from '../schemas/notify-event-send-request'
+import type {
+  NotifyEventApiSendRequest,
+  NotifyEventTestSendRequest,
+} from '../schemas/notify-event-send-request'
 import {
   statusUrlFor,
   type NotificationAcceptanceResponse,
@@ -425,11 +428,17 @@ export class NotifySubmissionService {
     const { tenantId } = caller
 
     if (mode === 'full') {
+      // Only the API route's request carries these; the UI's full send leaves them undefined.
+      const { overrides, augments } = payload as NotifyEventApiSendRequest
       return resolver.resolveSend(
         tenantId,
         request.eventId,
         request.params,
         caller.tenantExternalId,
+        {
+          overrides,
+          augments,
+        },
       )
     }
 

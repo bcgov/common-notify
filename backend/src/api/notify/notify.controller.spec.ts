@@ -960,6 +960,108 @@ describe('Notify Controllers', () => {
           expect(response.body.notifyId).toBeDefined()
         })
 
+        it('passes overrides and augments on POST /api/v1/notifyevent to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const overrides = {
+            email: {
+              recipients: { cc: ['override@example.com'] },
+              content: { templateId: eventId },
+              delayedSend: '2099-01-01T00:00:00Z',
+              params: { firstName: 'Bob' },
+            },
+          }
+          const augments = { email: { recipients: { bcc: ['extra@example.com'] } } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', overrides, augments })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            overrides,
+            augments,
+          })
+        })
+
+        it.each([
+          [
+            'sms override',
+            { overrides: { sms: {} } },
+            'overrides.sms',
+            'is not yet supported for event sends',
+          ],
+          [
+            'sms augment',
+            { augments: { sms: {} } },
+            'augments.sms',
+            'is not yet supported for event sends',
+          ],
+          [
+            'override mergeArray',
+            { overrides: { email: { recipients: { mergeArray: [['to'], ['a@example.com']] } } } },
+            'overrides.email.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'augment mergeArray',
+            { augments: { email: { recipients: { mergeArray: [['to'], ['a@example.com']] } } } },
+            'augments.email.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'override attachments',
+            { overrides: { email: { attachments: [] } } },
+            'overrides.email.attachments',
+            'are not supported on event sends',
+          ],
+          [
+            'invalid address',
+            { overrides: { email: { recipients: { to: ['not-an-address'] } } } },
+            'overrides.email.recipients.each',
+            'value in to must be an email',
+          ],
+          [
+            'templateId with inline content',
+            { overrides: { email: { content: { templateId: eventId, body: 'Hi' } } } },
+            'overrides.email.content.templateId',
+            'cannot be combined',
+          ],
+          [
+            'content that renders nothing',
+            { overrides: { email: { content: {} } } },
+            'overrides.email.content',
+            'must provide a templateId or inline content',
+          ],
+          [
+            'augment without recipients',
+            { augments: { email: {} } },
+            'augments.email.recipients',
+            'should not be null or undefined',
+          ],
+          [
+            'delayedSend in the past',
+            { overrides: { email: { delayedSend: '2000-01-01T00:00:00Z' } } },
+            'overrides.email.delayedSend',
+            'future',
+          ],
+        ])('rejects an API-key event send with %s', async (_case, adjustments, field, message) => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', ...adjustments })
+            .expect(400)
+
+          expect(String(response.body.fieldErrors?.[field])).toContain(message)
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+        })
+
+        it('does not accept overrides on the frontend full send', async () => {
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event')
+            .send({ eventId, overrides: { email: { params: {} } } })
+            .expect(400)
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+        })
+
         it.each([
           { params: { firstName: 'Alice' } },
           { eventId },

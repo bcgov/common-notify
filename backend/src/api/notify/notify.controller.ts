@@ -765,6 +765,24 @@ export class NotifyEventController {
           params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
         },
       },
+      overrideTemplate: {
+        summary: 'Send with a different template',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: {
+            email: { content: { templateId: '3f1a7c2e-9b45-4d10-8e21-6c0f5a9b7d33' } },
+          },
+        },
+      },
+      augmentCc: {
+        summary: 'Copy an extra recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          augments: { email: { recipients: { cc: ['caseworker@gov.bc.ca'] } } },
+        },
+      },
     },
   })
   @ApiResponse({

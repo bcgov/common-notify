@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -11,6 +12,7 @@ import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { NotifyConfiguration } from '../notification/entities/configuration.entity'
 import { CstarApiClient } from '../../services/cstar/cstar-api.client'
+import { TemplatesRepository } from '../templates/templates.repository'
 import { EventRecipientKind } from '../../enum/event-recipient-kind.enum'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
 import type { NotifySimpleRequest } from '../notify/schemas/notify-simple-request'
@@ -64,6 +66,7 @@ export class EventNotificationResolver {
     @InjectRepository(NotifyConfiguration)
     private readonly configurationRepository: Repository<NotifyConfiguration>,
     private readonly cstarApiClient: CstarApiClient,
+    private readonly templatesRepository: TemplatesRepository,
   ) {}
 
   /** Resolve only within the authenticated tenant; never expose another tenant's event. */
@@ -103,6 +106,9 @@ export class EventNotificationResolver {
     }
 
     const setting = await this.findSendableEmailSetting(tenantId, eventId, !override?.content)
+    if (override?.content?.templateId) {
+      await this.assertEmailTemplate(tenantId, override.content.templateId)
+    }
 
     // A group on more than one list is looked up only for the first, since the dedupe below
     // would drop its members from the later lists anyway.
@@ -258,6 +264,17 @@ export class EventNotificationResolver {
     }
 
     return setting
+  }
+
+  /** A template a caller swaps in must be one of the tenant's own email templates. */
+  private async assertEmailTemplate(tenantId: string, templateId: string): Promise<void> {
+    const template = await this.templatesRepository.findById(tenantId, templateId)
+    if (!template) throw new NotFoundException(`Template ${templateId} not found`)
+    if (template.channelCode !== NotificationChannel.EMAIL) {
+      throw new BadRequestException([
+        'overrides.email.content.templateId must reference an EMAIL template',
+      ])
+    }
   }
 
   /**

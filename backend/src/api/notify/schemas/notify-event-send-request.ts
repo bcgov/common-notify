@@ -9,11 +9,13 @@ import {
   MaxLength,
   Validate,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator'
-import { Transform } from 'class-transformer'
+import { Transform, Type } from 'class-transformer'
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
 import { EventIdentifierValidator } from './validators/event-identifier.validator'
 import { IsValidMergeArray } from './validators/merge-array.validator'
+import { NotifyEventAugments, NotifyEventOverrides } from './notify-event-overrides'
 import { PriorityProperty } from './priority-property.decorator'
 import type { NotificationPriority } from '../../../queue/job-priority'
 
@@ -60,6 +62,24 @@ export class NotifyEventApiSendRequest extends NotifyEventSendValues {
     message: 'notificationEventType must contain letters or digits separated by single hyphens',
   })
   notificationEventType: string
+
+  @ApiPropertyOptional({
+    type: NotifyEventOverrides,
+    description: 'Replace parts of the event’s settings for this send only.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventOverrides)
+  overrides?: NotifyEventOverrides
+
+  @ApiPropertyOptional({
+    type: NotifyEventAugments,
+    description: 'Add recipients to the event’s for this send only.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventAugments)
+  augments?: NotifyEventAugments
 }
 
 @ApiSchema({
