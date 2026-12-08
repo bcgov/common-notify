@@ -15,6 +15,8 @@ import { CstarApiClient } from '../../services/cstar/cstar-api.client'
 import { TemplatesRepository } from '../templates/templates.repository'
 import { EventRecipientKind } from '../../enum/event-recipient-kind.enum'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
+import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
+import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import type { NotifySimpleRequest } from '../notify/schemas/notify-simple-request'
 import type {
   EventEmailOverride,
@@ -67,6 +69,7 @@ export class EventNotificationResolver {
     private readonly configurationRepository: Repository<NotifyConfiguration>,
     private readonly cstarApiClient: CstarApiClient,
     private readonly templatesRepository: TemplatesRepository,
+    private readonly featureFlagService: FeatureFlagService,
   ) {}
 
   /** Resolve only within the authenticated tenant; never expose another tenant's event. */
@@ -85,9 +88,11 @@ export class EventNotificationResolver {
   }
 
   /**
-   * Full send: uses recipients that are saved to the event, changed by any `adjustments` the
-   * caller supplied. An overridden list replaces the event's list (its CSTAR groups are not looked
-   * up); an augmented list is added to whatever the list then holds.
+   * Full send: one section per channel the event sends on - every active channel, except SMS when
+   * the tenant does not have SMS turned on. Uses the recipients saved to the event, changed by any
+   * `adjustments` the caller supplied (email only). An overridden list replaces the event's list
+   * (its CSTAR groups are not looked up); an augmented list is added to whatever the list then
+   * holds.
    */
   async resolveSend(
     tenantId: string,
@@ -105,7 +110,50 @@ export class EventNotificationResolver {
       )
     }
 
-    const setting = await this.findSendableEmailSetting(tenantId, eventId, !override?.content)
+    const event = await this.findEvent(tenantId, eventId)
+    const emailSetting = this.liveSetting(event, NotificationChannel.EMAIL)
+    const smsSetting = this.liveSetting(event, NotificationChannel.SMS)
+
+    // Adjusting the email is asking for it to be sent, so an email that cannot be is an error
+    // rather than a channel to skip.
+    if (override || augment) this.assertEmailActive(emailSetting)
+    const sendEmail = !!emailSetting?.active
+    const sendSms = !!smsSetting?.active && (await this.isSmsEnabled(tenantId))
+    if (!sendEmail && !sendSms) {
+      throw new UnprocessableEntityException(
+        'This event has no active channel to send on. Turn on its email or SMS notification.',
+      )
+    }
+
+    const maxRecipients = await this.getMaxRecipients()
+    return {
+      params,
+      ...(sendEmail && {
+        email: await this.resolveEmail(
+          tenantId,
+          emailSetting!,
+          cstarTenantId,
+          maxRecipients,
+          override,
+          augment,
+        ),
+      }),
+      ...(sendSms && { sms: this.resolveSms(smsSetting!, maxRecipients) }),
+    } as NotifySimpleRequest
+  }
+
+  /** The email section of a full send: the event's lists, with the caller's adjustments applied. */
+  private async resolveEmail(
+    tenantId: string,
+    setting: EventChannelSetting,
+    cstarTenantId: string,
+    maxRecipients: number,
+    override?: EventEmailOverride,
+    augment?: EventRecipientLists,
+  ): Promise<NotifySimpleRequest['email']> {
+    if (!override?.content && !setting.templateId) {
+      throw new UnprocessableEntityException('This event has no template to send.')
+    }
     if (override?.content?.templateId) {
       await this.assertEmailTemplate(tenantId, override.content.templateId)
     }
@@ -149,14 +197,39 @@ export class EventNotificationResolver {
     // The save-time cap deliberately counts only typed-in addresses, because how many people a
     // group stands for is unknowable then. Here it is known, so this is where the cap means
     // something.
-    const maxRecipients = await this.getMaxRecipients()
     if (total > maxRecipients) {
       throw new UnprocessableEntityException(
         `This event resolves to ${total} recipients, over the limit of ${maxRecipients}.`,
       )
     }
 
-    return this.toRequest(setting, params, recipients, override)
+    return this.toEmailSection(setting, recipients, override)
+  }
+
+  /**
+   * The SMS section of a full send. SMS numbers are normalised and deduplicated when the event is
+   * saved and SMS has no groups, so the saved To list is sent as it is. It is capped again here
+   * because the cap can have been lowered since the event was saved.
+   */
+  private resolveSms(
+    setting: EventChannelSetting,
+    maxRecipients: number,
+  ): NotifySimpleRequest['sms'] {
+    if (!setting.templateId) {
+      throw new UnprocessableEntityException('This event’s SMS notification has no template.')
+    }
+    const to = (setting.recipients ?? [])
+      .filter((recipient) => !recipient.isDeleted && recipient.kind === EventRecipientKind.TO)
+      .map((recipient) => recipient.address)
+    if (to.length === 0) {
+      throw new UnprocessableEntityException('This event’s SMS notification has no recipients.')
+    }
+    if (to.length > maxRecipients) {
+      throw new UnprocessableEntityException(
+        `This event’s SMS notification has ${to.length} recipients, over the limit of ${maxRecipients}.`,
+      )
+    }
+    return { recipients: { to }, content: { templateId: setting.templateId } }
   }
 
   /**
@@ -192,7 +265,7 @@ export class EventNotificationResolver {
       )
     }
 
-    return this.toRequest(setting, params, recipients)
+    return { params, email: this.toEmailSection(setting, recipients) } as NotifySimpleRequest
   }
 
   /**
@@ -227,15 +300,24 @@ export class EventNotificationResolver {
     return []
   }
 
-  /**
-   * The event's live EMAIL channel setting, or the reason it cannot be sent. `requireTemplate` is
-   * false only when the caller supplies the content itself.
-   */
+  /** The event's live EMAIL channel setting, or the reason it cannot be sent. */
   private async findSendableEmailSetting(
     tenantId: string,
     eventId: string,
-    requireTemplate = true,
   ): Promise<EventChannelSetting> {
+    const event = await this.findEvent(tenantId, eventId)
+    const setting = this.liveSetting(event, NotificationChannel.EMAIL)
+    this.assertEmailActive(setting)
+
+    if (!setting.templateId) {
+      throw new UnprocessableEntityException('This event has no template to send.')
+    }
+
+    return setting
+  }
+
+  /** The tenant's live event, with every channel's recipients and groups. */
+  private async findEvent(tenantId: string, eventId: string): Promise<NotifyEvent> {
     const event = await this.eventRepository.findOne({
       where: { id: eventId, tenantId, isDeleted: false },
       relations: { channelSettings: { recipients: true, cstarGroups: true } },
@@ -245,10 +327,21 @@ export class EventNotificationResolver {
       throw new NotFoundException(`Event ${eventId} not found`)
     }
 
-    const setting = (event.channelSettings ?? []).find(
-      (candidate) => candidate.channelCode === NotificationChannel.EMAIL && !candidate.isDeleted,
-    )
+    return event
+  }
 
+  private liveSetting(
+    event: NotifyEvent,
+    channel: NotificationChannel,
+  ): EventChannelSetting | undefined {
+    return (event.channelSettings ?? []).find(
+      (candidate) => candidate.channelCode === channel && !candidate.isDeleted,
+    )
+  }
+
+  private assertEmailActive(
+    setting: EventChannelSetting | undefined,
+  ): asserts setting is EventChannelSetting {
     if (!setting) {
       throw new UnprocessableEntityException(
         'This event has no email notification settings to send with.',
@@ -258,12 +351,11 @@ export class EventNotificationResolver {
     if (!setting.active) {
       throw new UnprocessableEntityException('This event’s email notification is not active.')
     }
+  }
 
-    if (requireTemplate && !setting.templateId) {
-      throw new UnprocessableEntityException('This event has no template to send.')
-    }
-
-    return setting
+  private async isSmsEnabled(tenantId: string): Promise<boolean> {
+    const flags = await this.featureFlagService.getFlagsForTenant(tenantId)
+    return flags[FeatureFlagCode.SMS_NOTIFICATIONS] ?? false
   }
 
   /** A template a caller swaps in must be one of the tenant's own email templates. */
@@ -328,31 +420,27 @@ export class EventNotificationResolver {
     return [...addresses, ...members]
   }
 
-  /** The shape the send pipeline takes, with any content or schedule the caller overrode. */
-  private toRequest(
+  /** The email section the send pipeline takes, with any content or schedule the caller overrode. */
+  private toEmailSection(
     setting: EventChannelSetting,
-    params: Record<string, unknown> | undefined,
     recipients: { to: string[]; cc?: string[]; bcc?: string[] } | { mergeArray: string[][] },
     override?: EventEmailOverride,
-  ): NotifySimpleRequest {
+  ): NotifySimpleRequest['email'] {
     return {
-      params,
-      email: {
-        recipients:
-          'mergeArray' in recipients
-            ? { mergeArray: recipients.mergeArray }
-            : {
-                to: recipients.to,
-                ...(recipients.cc?.length ? { cc: recipients.cc } : {}),
-                ...(recipients.bcc?.length ? { bcc: recipients.bcc } : {}),
-              },
-        // The sender and the header are not carried here: they have no home on this schema, and
-        // adding one would expose them on the public send routes that share it. The request
-        // records its event instead, and the delivery worker reads them back from that.
-        content: override?.content ?? { templateId: setting.templateId as string },
-        ...(override?.delayedSend !== undefined && { delayedSend: override.delayedSend }),
-      },
-    } as NotifySimpleRequest
+      recipients:
+        'mergeArray' in recipients
+          ? { mergeArray: recipients.mergeArray }
+          : {
+              to: recipients.to,
+              ...(recipients.cc?.length ? { cc: recipients.cc } : {}),
+              ...(recipients.bcc?.length ? { bcc: recipients.bcc } : {}),
+            },
+      // The sender and the header are not carried here: they have no home on this schema, and
+      // adding one would expose them on the public send routes that share it. The request
+      // records its event instead, and the delivery worker reads them back from that.
+      content: override?.content ?? { templateId: setting.templateId as string },
+      ...(override?.delayedSend !== undefined && { delayedSend: override.delayedSend }),
+    } as NotifySimpleRequest['email']
   }
 
   /**

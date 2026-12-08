@@ -491,6 +491,33 @@ describe('Notify preview HTTP pipeline', () => {
       expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
     })
 
+    it('previews email and SMS together when the event sends on both', async () => {
+      const smsTemplateId = '3c1e7a92-5b4d-4e8f-9a26-7d0b1f3e5c84'
+      repository.findById.mockImplementation(async (_tenantId, id) =>
+        id === smsTemplateId
+          ? { ...template, id, channelCode: NotificationChannel.SMS, body: 'Hi {{name}}' }
+          : template,
+      )
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
+        sms: { recipients: { to: ['+12505550123'] }, content: { templateId: smsTemplateId } },
+      })
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+      }).expect(200)
+
+      expect(response.body.email).toHaveLength(1)
+      expect(response.body.email[0].content.body).toBe('Welcome Alice')
+      expect(response.body.sms).toHaveLength(1)
+      expect(response.body.sms[0]).toMatchObject({
+        recipients: { to: ['+12505550123'] },
+        content: { body: 'Hi Alice' },
+      })
+    })
+
     it('resolves the event with the overrides and augments the send would use', async () => {
       const recipients = { to: ['alice@example.com'], cc: ['extra@example.com'] }
       const content = { subject: 'Override', body: 'Inline body' }

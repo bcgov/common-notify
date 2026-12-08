@@ -960,6 +960,25 @@ describe('Notify Controllers', () => {
           expect(response.body.notifyId).toBeDefined()
         })
 
+        it('accepts an event send that resolves to email and SMS as one notification', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          mockEventNotificationResolver.resolveSend.mockResolvedValue({
+            ...resolved,
+            sms: { recipients: { to: ['+12505550123'] }, content: { templateId: eventId } },
+          })
+
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved' })
+            .expect(202)
+
+          expect(response.body.channels).toEqual(['email', 'sms'])
+          expect(mockNotificationService.create).toHaveBeenCalledTimes(1)
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
+        })
+
         it('passes overrides and augments on POST /api/v1/notifyevent to the resolver', async () => {
           mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
           const overrides = {

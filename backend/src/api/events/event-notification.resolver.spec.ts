@@ -15,6 +15,8 @@ import { NotifyConfiguration } from '../notification/entities/configuration.enti
 import { EventNotificationResolver } from './event-notification.resolver'
 import { TemplatesRepository } from '../templates/templates.repository'
 import type { EventSendAdjustments } from '../notify/schemas/notify-event-overrides'
+import { FeatureFlagService } from '../feature-flag/feature-flag.service'
+import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
 
 describe('EventNotificationResolver', () => {
   const eventRepository = { findOne: vi.fn() } as unknown as Repository<NotifyEvent>
@@ -28,6 +30,7 @@ describe('EventNotificationResolver', () => {
     getGroupMemberEmailsAsServiceAccount: vi.fn(),
   } as unknown as CstarApiClient
   const templatesRepository = { findById: vi.fn() } as unknown as TemplatesRepository
+  const featureFlagService = { getFlagsForTenant: vi.fn() } as unknown as FeatureFlagService
 
   const resolver = new EventNotificationResolver(
     eventRepository,
@@ -35,6 +38,7 @@ describe('EventNotificationResolver', () => {
     configurationRepository,
     cstarApiClient,
     templatesRepository,
+    featureFlagService,
   )
 
   const cstarTenantId = 'external-tenant-id'
@@ -73,6 +77,7 @@ describe('EventNotificationResolver', () => {
       config: { value: 100 },
     } as any)
     vi.mocked(cstarApiClient.getGroupMemberEmailsAsServiceAccount).mockResolvedValue([])
+    vi.mocked(featureFlagService.getFlagsForTenant).mockResolvedValue({})
   })
 
   describe('resolveEventId', () => {
@@ -295,6 +300,176 @@ describe('EventNotificationResolver', () => {
       ).rejects.toBeInstanceOf(UnprocessableEntityException)
     })
 
+    describe('on more than one channel', () => {
+      const emailSetting = (setting: Partial<EventChannelSetting> = {}) => ({
+        channelCode: NotificationChannel.EMAIL,
+        isDeleted: false,
+        active: true,
+        templateId: 'email-template',
+        recipients: [recipient(EventRecipientKind.TO, 'to@gov.bc.ca')],
+        cstarGroups: [],
+        ...setting,
+      })
+      const smsSetting = (setting: Partial<EventChannelSetting> = {}) => ({
+        channelCode: NotificationChannel.SMS,
+        isDeleted: false,
+        active: true,
+        templateId: 'sms-template',
+        recipients: [
+          recipient(EventRecipientKind.TO, '+12505550123'),
+          recipient(EventRecipientKind.TO, '+16045550147'),
+        ],
+        cstarGroups: [],
+        ...setting,
+      })
+      const eventOf = (...channelSettings: object[]) =>
+        ({ id: 'event-id', channelSettings }) as unknown as NotifyEvent
+      const smsOn = () =>
+        vi
+          .mocked(featureFlagService.getFlagsForTenant)
+          .mockResolvedValue({ [FeatureFlagCode.SMS_NOTIFICATIONS]: true })
+      const send = (adjustments?: EventSendAdjustments) =>
+        resolver.resolveSend('tenant-id', 'event-id', { name: 'Ada' }, cstarTenantId, adjustments)
+
+      it('sends on email and SMS when both are active', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        expect(await send()).toEqual({
+          params: { name: 'Ada' },
+          email: {
+            recipients: { to: ['to@gov.bc.ca'] },
+            content: { templateId: 'email-template' },
+          },
+          sms: {
+            recipients: { to: ['+12505550123', '+16045550147'] },
+            content: { templateId: 'sms-template' },
+          },
+        })
+        expect(featureFlagService.getFlagsForTenant).toHaveBeenCalledWith('tenant-id')
+      })
+
+      it('sends only SMS when the email is inactive', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting({ active: false }), smsSetting()),
+        )
+
+        const result = await send()
+        expect(result.email).toBeUndefined()
+        expect(result.sms?.content).toEqual({ templateId: 'sms-template' })
+      })
+
+      it('sends only SMS when the event has no email settings', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(smsSetting()))
+
+        const result = await send()
+        expect(result.email).toBeUndefined()
+        expect(result.sms?.recipients.to).toEqual(['+12505550123', '+16045550147'])
+      })
+
+      it('skips SMS when the tenant does not have SMS turned on', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        const result = await send()
+        expect(result.sms).toBeUndefined()
+        expect(result.email?.recipients.to).toEqual(['to@gov.bc.ca'])
+      })
+
+      it('skips an inactive SMS without checking the flag', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting(), smsSetting({ active: false })),
+        )
+
+        expect((await send()).sms).toBeUndefined()
+        expect(featureFlagService.getFlagsForTenant).not.toHaveBeenCalled()
+      })
+
+      it('refuses when SMS is the only active channel and the tenant has SMS off', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting({ active: false }), smsSetting()),
+        )
+
+        await expect(send()).rejects.toThrow('no active channel to send on')
+      })
+
+      it('refuses when no channel is active', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting({ active: false }), smsSetting({ active: false })),
+        )
+
+        await expect(send()).rejects.toThrow('no active channel to send on')
+      })
+
+      it('ignores deleted SMS recipients and does not consult CSTAR for SMS', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(
+            smsSetting({
+              recipients: [
+                recipient(EventRecipientKind.TO, '+12505550123'),
+                { ...recipient(EventRecipientKind.TO, '+16045550147'), isDeleted: true },
+              ] as any,
+            }),
+          ),
+        )
+
+        expect((await send()).sms?.recipients.to).toEqual(['+12505550123'])
+        expect(cstarApiClient.getGroupMemberEmailsAsServiceAccount).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['has no template', { templateId: null }, 'has no template'],
+        ['has no recipients', { recipients: [] }, 'has no recipients'],
+      ])('refuses an active SMS that %s', async (_label, setting, message) => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting(), smsSetting(setting as Partial<EventChannelSetting>)),
+        )
+
+        await expect(send()).rejects.toThrow(message)
+      })
+
+      it('applies the recipient cap to SMS', async () => {
+        smsOn()
+        vi.mocked(configurationRepository.findOne).mockResolvedValue({
+          config: { value: 1 },
+        } as any)
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(smsSetting()))
+
+        await expect(send()).rejects.toThrow('2 recipients, over the limit of 1')
+      })
+
+      it('refuses email adjustments when the email is inactive, even with SMS active', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(
+          eventOf(emailSetting({ active: false }), smsSetting()),
+        )
+
+        await expect(
+          send({ augments: { email: { recipients: { cc: ['extra@gov.bc.ca'] } } } }),
+        ).rejects.toThrow('email notification is not active')
+      })
+
+      it('applies email adjustments to the email only', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        const result = await send({
+          overrides: { email: { delayedSend: '2026-12-10T09:00:00Z' } },
+          augments: { email: { recipients: { cc: ['extra@gov.bc.ca'] } } },
+        })
+        expect(result.email?.recipients.cc).toEqual(['extra@gov.bc.ca'])
+        expect(result.email?.delayedSend).toBe('2026-12-10T09:00:00Z')
+        expect(result.sms).toEqual({
+          recipients: { to: ['+12505550123', '+16045550147'] },
+          content: { templateId: 'sms-template' },
+        })
+      })
+    })
+
     describe('with overrides and augments', () => {
       /** An event addressed to to, cc and bcc, with a CSTAR group on cc. */
       const addressedEvent = (setting: Partial<EventChannelSetting> = {}) =>
@@ -469,6 +644,28 @@ describe('EventNotificationResolver', () => {
       })
 
       expect(cstarApiClient.getGroupMemberEmailsAsServiceAccount).not.toHaveBeenCalled()
+    })
+
+    it('sends only the email test, even when the event also sends SMS', async () => {
+      vi.mocked(featureFlagService.getFlagsForTenant).mockResolvedValue({
+        [FeatureFlagCode.SMS_NOTIFICATIONS]: true,
+      })
+      const event = eventWith({})
+      event.channelSettings.push({
+        channelCode: NotificationChannel.SMS,
+        isDeleted: false,
+        active: true,
+        templateId: 'sms-template',
+        recipients: [recipient(EventRecipientKind.TO, '+12505550123')],
+      } as unknown as EventChannelSetting)
+      vi.mocked(eventRepository.findOne).mockResolvedValue(event)
+
+      const result = await resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+        to: ['me@gov.bc.ca'],
+      })
+
+      expect(result).not.toHaveProperty('sms')
+      expect(result.email?.content).toEqual({ templateId: 'template-id' })
     })
 
     // Verification is a pass-through until there is a team member list to check against.
