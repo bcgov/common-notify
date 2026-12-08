@@ -3,7 +3,6 @@ import { Type } from 'class-transformer'
 import {
   Equals,
   IsDefined,
-  IsObject,
   IsOptional,
   ValidateBy,
   ValidateIf,
@@ -40,8 +39,6 @@ export interface EventEmailOverride {
   /** Replaces the event's template as a whole: a templateId, or inline content. */
   content?: NotifyContent
   delayedSend?: string
-  /** Merged over the send's top-level params. */
-  params?: Record<string, unknown>
 }
 
 /**
@@ -128,16 +125,6 @@ export class NotifyEventEmailOverride implements EventEmailOverride {
   @IsOptional()
   @IsFutureDateString()
   delayedSend?: string
-
-  @ApiPropertyOptional({
-    type: 'object',
-    additionalProperties: true,
-    description: 'Template values for the email, merged over the top-level params.',
-    example: { firstName: 'Alice' },
-  })
-  @IsOptional()
-  @IsObject()
-  params?: Record<string, unknown>
 
   @NotSupported('attachments are not supported on event sends')
   attachments?: never

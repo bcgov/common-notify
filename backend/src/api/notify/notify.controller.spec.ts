@@ -967,7 +967,6 @@ describe('Notify Controllers', () => {
               recipients: { cc: ['override@example.com'] },
               content: { templateId: eventId },
               delayedSend: '2099-01-01T00:00:00Z',
-              params: { firstName: 'Bob' },
             },
           }
           const augments = { email: { recipients: { bcc: ['extra@example.com'] } } }
@@ -1007,6 +1006,12 @@ describe('Notify Controllers', () => {
             { augments: { email: { recipients: { mergeArray: [['to'], ['a@example.com']] } } } },
             'augments.email.recipients.mergeArray',
             'is not supported on event sends',
+          ],
+          [
+            'override params',
+            { overrides: { email: { params: { firstName: 'Bob' } } } },
+            'overrides.email.property',
+            'params should not exist',
           ],
           [
             'override attachments',
@@ -1057,7 +1062,7 @@ describe('Notify Controllers', () => {
         it('does not accept overrides on the frontend full send', async () => {
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
-            .send({ eventId, overrides: { email: { params: {} } } })
+            .send({ eventId, overrides: { email: { delayedSend: '2099-01-01T00:00:00Z' } } })
             .expect(400)
           expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
         })

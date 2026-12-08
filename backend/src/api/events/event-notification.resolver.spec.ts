@@ -364,22 +364,14 @@ describe('EventNotificationResolver', () => {
         })
       })
 
-      it('replaces the content, schedule and params', async () => {
+      it('replaces the content and schedule, leaving the params as sent', async () => {
         const content = { subject: 'Hi {{name}}', body: 'Hello', renderer: 'handlebars' } as const
         const result = await send(
-          {
-            overrides: {
-              email: {
-                content,
-                delayedSend: '2026-12-10T09:00:00Z',
-                params: { name: 'Override' },
-              },
-            },
-          },
+          { overrides: { email: { content, delayedSend: '2026-12-10T09:00:00Z' } } },
           { name: 'Ada', program: 'Fund' },
         )
 
-        expect(result.params).toEqual({ name: 'Override', program: 'Fund' })
+        expect(result.params).toEqual({ name: 'Ada', program: 'Fund' })
         expect(result.email?.content).toEqual(content)
         expect(result.email?.delayedSend).toBe('2026-12-10T09:00:00Z')
       })

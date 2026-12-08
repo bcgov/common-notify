@@ -328,7 +328,7 @@ export class EventNotificationResolver {
     return [...addresses, ...members]
   }
 
-  /** The shape the send pipeline takes, with any content, schedule or params the caller overrode. */
+  /** The shape the send pipeline takes, with any content or schedule the caller overrode. */
   private toRequest(
     setting: EventChannelSetting,
     params: Record<string, unknown> | undefined,
@@ -336,7 +336,7 @@ export class EventNotificationResolver {
     override?: EventEmailOverride,
   ): NotifySimpleRequest {
     return {
-      params: override?.params ? { ...params, ...override.params } : params,
+      params,
       email: {
         recipients:
           'mergeArray' in recipients
