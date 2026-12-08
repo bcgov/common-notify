@@ -783,6 +783,14 @@ export class NotifyEventController {
           augments: { email: { recipients: { cc: ['caseworker@gov.bc.ca'] } } },
         },
       },
+      channelParams: {
+        summary: 'Give one channel its own values',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', greeting: 'Hi' },
+          email: { params: { greeting: 'Dear' } },
+        },
+      },
     },
   })
   @ApiResponse({

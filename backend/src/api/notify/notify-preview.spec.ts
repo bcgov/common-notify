@@ -518,6 +518,31 @@ describe('Notify preview HTTP pipeline', () => {
       })
     })
 
+    it('renders each channel with its own params over the shared ones', async () => {
+      const smsTemplateId = '3c1e7a92-5b4d-4e8f-9a26-7d0b1f3e5c84'
+      repository.findById.mockImplementation(async (_tenantId, id) =>
+        id === smsTemplateId
+          ? { ...template, id, channelCode: NotificationChannel.SMS, body: 'SMS {{name}}' }
+          : template,
+      )
+      const email = { params: { name: 'Dr Alice' } }
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId }, ...email },
+        sms: { recipients: { to: ['+12505550123'] }, content: { templateId: smsTemplateId } },
+      })
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+        email,
+      }).expect(200)
+
+      expect(response.body.email[0].content.body).toBe('Welcome Dr Alice')
+      expect(response.body.sms[0].content.body).toBe('SMS Alice')
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ email })
+    })
+
     it('resolves the event with the overrides and augments the send would use', async () => {
       const recipients = { to: ['alice@example.com'], cc: ['extra@example.com'] }
       const content = { subject: 'Override', body: 'Inline body' }

@@ -453,6 +453,39 @@ describe('EventNotificationResolver', () => {
         ).rejects.toThrow('email notification is not active')
       })
 
+      it("puts each channel's params on its own section, leaving the shared params alone", async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        const result = await send({
+          email: { params: { greeting: 'Dear' } },
+          sms: { params: { greeting: 'Hey' } },
+        })
+
+        expect(result.params).toEqual({ name: 'Ada' })
+        expect(result.email?.params).toEqual({ greeting: 'Dear' })
+        expect(result.sms?.params).toEqual({ greeting: 'Hey' })
+      })
+
+      it('gives a channel without its own params none', async () => {
+        smsOn()
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        const result = await send({ email: { params: { greeting: 'Dear' } } })
+
+        expect(result.email?.params).toEqual({ greeting: 'Dear' })
+        expect(result.sms).not.toHaveProperty('params')
+      })
+
+      it('ignores params for a channel that is not sent', async () => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
+
+        const result = await send({ sms: { params: { greeting: 'Hey' } } })
+
+        expect(result.sms).toBeUndefined()
+        expect(result.email).not.toHaveProperty('params')
+      })
+
       it('applies email adjustments to the email only', async () => {
         smsOn()
         vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))

@@ -19,10 +19,15 @@ import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
 import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import type { NotifySimpleRequest } from '../notify/schemas/notify-simple-request'
 import type {
+  EventChannelValues,
   EventEmailOverride,
   EventRecipientLists,
   EventSendAdjustments,
 } from '../notify/schemas/notify-event-overrides'
+
+/** A channel section's `params`, only when the caller gave some. */
+const channelParams = (values?: EventChannelValues) =>
+  values?.params ? { params: values.params } : {}
 
 /** Global cap on recipients per channel, seeded by V62. Mirrors EventsService. */
 const MAX_RECIPIENTS_KEY = 'event_max_recipients'
@@ -125,20 +130,27 @@ export class EventNotificationResolver {
       )
     }
 
+    // Each channel's own params go on its section, where the pipeline merges them over the
+    // shared params for that channel alone. Params for a channel that is not sent are dropped.
     const maxRecipients = await this.getMaxRecipients()
     return {
       params,
       ...(sendEmail && {
-        email: await this.resolveEmail(
-          tenantId,
-          emailSetting!,
-          cstarTenantId,
-          maxRecipients,
-          override,
-          augment,
-        ),
+        email: {
+          ...(await this.resolveEmail(
+            tenantId,
+            emailSetting!,
+            cstarTenantId,
+            maxRecipients,
+            override,
+            augment,
+          )),
+          ...channelParams(adjustments.email),
+        },
       }),
-      ...(sendSms && { sms: this.resolveSms(smsSetting!, maxRecipients) }),
+      ...(sendSms && {
+        sms: { ...this.resolveSms(smsSetting!, maxRecipients), ...channelParams(adjustments.sms) },
+      }),
     } as NotifySimpleRequest
   }
 

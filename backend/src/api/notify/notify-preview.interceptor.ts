@@ -62,7 +62,7 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
 
     if (bodyType === NotifyEventApiSendRequest) {
       // Resolve the event exactly as the send does, so the preview shows its real recipients.
-      const { notificationEventType, params, overrides, augments } =
+      const { notificationEventType, params, overrides, augments, email, sms } =
         instance as NotifyEventApiSendRequest
       const id = await this.eventNotificationResolver.resolveEventId(
         request.tenant.id,
@@ -73,7 +73,7 @@ export class NotifyPreviewInterceptor implements NestInterceptor {
         id,
         params,
         request.tenant.externalId,
-        { overrides, augments },
+        { overrides, augments, email, sms },
       )
       const result = await this.previewService.render(request.tenant.id, resolved, resolved)
       http.getResponse().status(200)

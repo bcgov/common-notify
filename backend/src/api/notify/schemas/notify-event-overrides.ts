@@ -41,13 +41,21 @@ export interface EventEmailOverride {
   delayedSend?: string
 }
 
+/** Values a caller supplies for one channel of an event send. */
+export interface EventChannelValues {
+  /** Merged over the send's top-level params, for this channel only. */
+  params?: Record<string, unknown>
+}
+
 /**
- * Per-send changes to an event's settings. Overrides replace, augments add. Email only: events
- * do not send on any other channel yet.
+ * Per-send changes to an event's settings. Overrides replace, augments add;
+ * `email` and `sms` carry each channel's own params.
  */
 export interface EventSendAdjustments {
   overrides?: { email?: EventEmailOverride }
   augments?: { email?: { recipients?: EventRecipientLists } }
+  email?: EventChannelValues
+  sms?: EventChannelValues
 }
 
 const SMS_NOT_SUPPORTED = 'sms is not yet supported for event sends'

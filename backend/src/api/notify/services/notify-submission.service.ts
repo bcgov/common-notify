@@ -429,16 +429,13 @@ export class NotifySubmissionService {
 
     if (mode === 'full') {
       // Only the API route's request carries these; the UI's full send leaves them undefined.
-      const { overrides, augments } = payload as NotifyEventApiSendRequest
+      const { overrides, augments, email, sms } = payload as NotifyEventApiSendRequest
       return resolver.resolveSend(
         tenantId,
         request.eventId,
         request.params,
         caller.tenantExternalId,
-        {
-          overrides,
-          augments,
-        },
+        { overrides, augments, email, sms },
       )
     }
 

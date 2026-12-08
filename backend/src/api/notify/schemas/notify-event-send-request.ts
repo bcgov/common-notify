@@ -15,7 +15,11 @@ import { Transform, Type } from 'class-transformer'
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
 import { EventIdentifierValidator } from './validators/event-identifier.validator'
 import { IsValidMergeArray } from './validators/merge-array.validator'
-import { NotifyEventAugments, NotifyEventOverrides } from './notify-event-overrides'
+import {
+  EventChannelValues,
+  NotifyEventAugments,
+  NotifyEventOverrides,
+} from './notify-event-overrides'
 import { PriorityProperty } from './priority-property.decorator'
 import type { NotificationPriority } from '../../../queue/job-priority'
 
@@ -39,6 +43,24 @@ abstract class NotifyEventSendValues {
   /** Queue priority. Defaults to normal, or low for a merge. */
   @PriorityProperty()
   priority?: NotificationPriority
+}
+
+@ApiSchema({
+  name: 'EventChannelValues',
+  description: 'Values for one channel of an event send.',
+})
+export class NotifyEventChannelValues implements EventChannelValues {
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description:
+      "Values for this channel's template placeholders. Merged over the top-level params; a key " +
+      'given in both uses this value, for this channel only.',
+    example: { greeting: 'Dear' },
+  })
+  @IsOptional()
+  @IsObject()
+  params?: Record<string, unknown>
 }
 
 @ApiSchema({
@@ -80,6 +102,24 @@ export class NotifyEventApiSendRequest extends NotifyEventSendValues {
   @ValidateNested()
   @Type(() => NotifyEventAugments)
   augments?: NotifyEventAugments
+
+  @ApiPropertyOptional({
+    type: NotifyEventChannelValues,
+    description: 'Values for the email only. Ignored when the event does not send an email.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventChannelValues)
+  email?: NotifyEventChannelValues
+
+  @ApiPropertyOptional({
+    type: NotifyEventChannelValues,
+    description: 'Values for the SMS only. Ignored when the event does not send an SMS.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventChannelValues)
+  sms?: NotifyEventChannelValues
 }
 
 @ApiSchema({

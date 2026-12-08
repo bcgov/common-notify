@@ -1001,6 +1001,23 @@ describe('Notify Controllers', () => {
           })
         })
 
+        it('passes channel params on POST /api/v1/notifyevent to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const email = { params: { greeting: 'Dear' } }
+          const sms = { params: { greeting: 'Hey' } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', params: { a: 1 }, email, sms })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][2]).toEqual({ a: 1 })
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            email,
+            sms,
+          })
+        })
+
         it.each([
           [
             'sms override',
@@ -1031,6 +1048,24 @@ describe('Notify Controllers', () => {
             { overrides: { email: { params: { firstName: 'Bob' } } } },
             'overrides.email.property',
             'params should not exist',
+          ],
+          [
+            'email channel content',
+            { email: { content: { templateId: eventId } } },
+            'email.property',
+            'content should not exist',
+          ],
+          [
+            'sms channel recipients',
+            { sms: { recipients: { to: ['+12505550123'] } } },
+            'sms.property',
+            'recipients should not exist',
+          ],
+          [
+            'email params that are not an object',
+            { email: { params: 'Dear' } },
+            'email.params',
+            'must be an object',
           ],
           [
             'override attachments',
