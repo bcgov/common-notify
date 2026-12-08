@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import type { ConfigService } from '@nestjs/config'
 import { SmsCircuitBreaker } from './sms-circuit-breaker'
 import { RedisCircuitBreaker } from '../../../../common/redis/circuit-breaker'
-import { TransientDeliveryError } from '../../../delivery-errors'
+import { RateLimitedDeliveryError, TransientDeliveryError } from '../../../delivery-errors'
 import { SmsPacingError } from './sms-send-pacer'
 
 vi.mock('../../../../queue/redis-connection', async (importOriginal) => ({
@@ -36,7 +36,8 @@ describe('SmsCircuitBreaker', () => {
     // Only an outage counts against the provider, not a bad number.
     expect(isFailure?.(new TransientDeliveryError('503'))).toBe(true)
     expect(isFailure?.(new Error('Invalid number'))).toBe(false)
-    // Nor our own pacing, which is transient but says nothing about the provider.
+    // Nor a rate limit - AWS's or our own pacing - which is one number busy, not an outage.
+    expect(isFailure?.(new RateLimitedDeliveryError('AWS SMS: throttled'))).toBe(false)
     expect(isFailure?.(new SmsPacingError('+15551234567'))).toBe(false)
     run.mockRestore()
   })

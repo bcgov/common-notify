@@ -21,6 +21,13 @@ export class TransientDeliveryError extends HttpException {
   }
 }
 
+/**
+ * A send rate limit was hit: the provider's (a 429, or AWS throttling a number) or our own
+ * pacing. Transient, but it says the sender is busy, not that the provider is unwell, so circuit
+ * breakers that guard several senders do not count it.
+ */
+export class RateLimitedDeliveryError extends TransientDeliveryError {}
+
 export function isTransientDeliveryError(error: unknown): error is TransientDeliveryError {
   return error instanceof TransientDeliveryError
 }
@@ -78,11 +85,14 @@ export function transientFromProviderError(
   const httpStatus =
     typeof statusCode === 'number' ? statusCode : (status ?? $metadata?.httpStatusCode)
   const text = typeof message === 'string' ? message : describeError(error)
+  if (httpStatus === 429) {
+    return new RateLimitedDeliveryError(`${label}: upstream 429 - ${text}`, 502)
+  }
   if (typeof httpStatus === 'number' && isTransientHttpStatus(httpStatus)) {
     return new TransientDeliveryError(`${label}: upstream ${httpStatus} - ${text}`, 502)
   }
   if (isAwsThrottlingError(error)) {
-    return new TransientDeliveryError(`${label}: throttled - ${text}`, 429)
+    return new RateLimitedDeliveryError(`${label}: throttled - ${text}`, 429)
   }
   if (isNotSentNetworkError(error)) {
     return new TransientDeliveryError(`${label} unreachable: ${text}`)

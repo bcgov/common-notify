@@ -3,7 +3,10 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { ConfigService } from '@nestjs/config'
 import { AwsSmsTransport } from '../../../../../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
 import type { SendSmsOptions } from '../../../../../../src/adapters/interfaces'
-import { TransientDeliveryError } from '../../../../../../src/adapters/delivery-errors'
+import {
+  RateLimitedDeliveryError,
+  TransientDeliveryError,
+} from '../../../../../../src/adapters/delivery-errors'
 import {
   SmsPacingError,
   SmsSendPacer,
@@ -192,6 +195,15 @@ describe('AwsSmsTransport', () => {
   })
 
   describe('provider outages', () => {
+    it('treats a 429 from AWS as a rate limit', async () => {
+      mockClientSend.mockRejectedValue(awsError('Too many requests', 429))
+      const transport = await createModule(configured)
+
+      await expect(transport.send({ to: '+15559876543', body: 'Hi' })).rejects.toBeInstanceOf(
+        RateLimitedDeliveryError,
+      )
+    })
+
     it.each([429, 500, 503])('treats a %i from AWS as transient', async (status) => {
       mockClientSend.mockRejectedValue(awsError('Unavailable', status))
       const transport = await createModule(configured)
@@ -201,7 +213,7 @@ describe('AwsSmsTransport', () => {
       )
     })
 
-    it('treats an AWS throttling error, which AWS sends as a 400, as transient', async () => {
+    it('treats an AWS throttling error, which AWS sends as a 400, as a rate limit', async () => {
       // The shape of the SDK's ThrottlingException ("Rate Exceeded").
       mockClientSend.mockRejectedValue(
         Object.assign(awsError('Rate Exceeded', 400), {
@@ -212,7 +224,7 @@ describe('AwsSmsTransport', () => {
       const transport = await createModule(configured)
 
       await expect(transport.send({ to: '+15559876543', body: 'Hi' })).rejects.toBeInstanceOf(
-        TransientDeliveryError,
+        RateLimitedDeliveryError,
       )
     })
 

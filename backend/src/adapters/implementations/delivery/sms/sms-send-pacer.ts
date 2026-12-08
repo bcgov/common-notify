@@ -8,7 +8,7 @@ import {
   waitForRedisReady,
   type RedisConfig,
 } from '../../../../queue/redis-connection'
-import { TransientDeliveryError } from '../../../delivery-errors'
+import { RateLimitedDeliveryError } from '../../../delivery-errors'
 import { smsPaceKey } from '../../../delivery-keys'
 
 /** How long startup waits for the pacer's Redis connection before sending unpaced. */
@@ -34,11 +34,8 @@ redis.call('SET', KEYS[1], slot + interval, 'PX', slot + interval - now)
 return slot - now
 `
 
-/**
- * The number's send rate is spoken for. Transient, so the recipient stays owed, but not a sign
- * the provider is unwell: the circuit breaker does not count it.
- */
-export class SmsPacingError extends TransientDeliveryError {
+/** The number's send rate is spoken for: the recipient stays owed. */
+export class SmsPacingError extends RateLimitedDeliveryError {
   constructor(from: string) {
     super(`SMS send rate for ${from} is fully booked; retrying later`, 429)
   }

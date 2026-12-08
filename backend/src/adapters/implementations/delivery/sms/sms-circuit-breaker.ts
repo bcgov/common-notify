@@ -7,8 +7,7 @@ import {
   waitForRedisReady,
   type RedisConfig,
 } from '../../../../queue/redis-connection'
-import { isTransientDeliveryError } from '../../../delivery-errors'
-import { SmsPacingError } from './sms-send-pacer'
+import { isTransientDeliveryError, RateLimitedDeliveryError } from '../../../delivery-errors'
 import { SMS_CIRCUIT_KEY } from '../../../delivery-keys'
 import type { ISmsTransport } from '../../../interfaces'
 
@@ -17,7 +16,7 @@ const CONNECT_WAIT_MS = 2000
 
 /**
  * Stops every pod sending SMS while the provider is failing, whichever provider is configured.
- * Five transient failures in ten seconds open it; sends wait 30s, then one probe send decides.
+ * Five transient failures in ten seconds open it, rate limits aside; sends wait 30s, then one probe send decides.
  * See RedisCircuitBreaker. Without Redis (tests) sends go straight through.
  */
 @Injectable()
@@ -36,8 +35,10 @@ export class SmsCircuitBreaker implements OnModuleInit, OnModuleDestroy {
       cooldownMs: 30_000,
       // Provider SDKs retry internally before giving up; allow for that.
       probeTimeoutMs: 120_000,
-      // Our own pacing is not the provider failing.
-      isFailure: (error) => isTransientDeliveryError(error) && !(error instanceof SmsPacingError),
+      // A rate limit is one number being busy, not the provider failing; pausing every
+      // tenant's SMS for it would let one tenant's burst hold up the rest.
+      isFailure: (error) =>
+        isTransientDeliveryError(error) && !(error instanceof RateLimitedDeliveryError),
     })
   }
 
