@@ -4,6 +4,10 @@ import { ConfigService } from '@nestjs/config'
 import { AwsSmsTransport } from '../../../../../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
 import type { SendSmsOptions } from '../../../../../../src/adapters/interfaces'
 import { TransientDeliveryError } from '../../../../../../src/adapters/delivery-errors'
+import {
+  SmsPacingError,
+  SmsSendPacer,
+} from '../../../../../../src/adapters/implementations/delivery/sms/sms-send-pacer'
 
 const mockClientSend = vi.fn()
 const mockClientConfig = vi.fn()
@@ -34,7 +38,10 @@ const awsError = (message: string, httpStatusCode: number) =>
 const sentInputs = () => mockClientSend.mock.calls.map(([command]) => command.input)
 
 describe('AwsSmsTransport', () => {
-  async function createModule(overrides: ConfigOverrides = {}): Promise<AwsSmsTransport> {
+  async function createModule(
+    overrides: ConfigOverrides = {},
+    pacer?: Pick<SmsSendPacer, 'waitForSlot'>,
+  ): Promise<AwsSmsTransport> {
     const get = vi.fn((key: string) => {
       if (key === 'awsSms.credentialsDir') return overrides.credentialsDir
       if (key === 'awsSms.region') return 'ca-central-1'
@@ -45,7 +52,11 @@ describe('AwsSmsTransport', () => {
     })
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AwsSmsTransport, { provide: ConfigService, useValue: { get } }],
+      providers: [
+        AwsSmsTransport,
+        { provide: ConfigService, useValue: { get } },
+        ...(pacer ? [{ provide: SmsSendPacer, useValue: pacer }] : []),
+      ],
     }).compile()
 
     return module.get(AwsSmsTransport)
@@ -232,6 +243,59 @@ describe('AwsSmsTransport', () => {
       expect(result.results?.slice(1)).toEqual([
         expect.objectContaining({ to: '+15550000001', success: false, transient: true }),
         expect.objectContaining({ to: '+15550000002', success: false, transient: true }),
+      ])
+    })
+  })
+
+  describe('pacing', () => {
+    it('waits for the sending number’s slot before each send', async () => {
+      const order: string[] = []
+      const pacer = {
+        waitForSlot: vi.fn(async (from: string) => {
+          order.push(`slot ${from}`)
+        }),
+      }
+      mockClientSend.mockImplementation(async () => {
+        order.push('send')
+        return { MessageId: 'm1' }
+      })
+      const transport = await createModule(configured, pacer)
+
+      await transport.send({
+        to: ['+15559876543', '+15550000001'],
+        body: 'Hi',
+        from: '+15557654321',
+      })
+
+      expect(order).toEqual(['slot +15557654321', 'send', 'slot +15557654321', 'send'])
+    })
+
+    it('rethrows a pacing error as it was, so the circuit breaker does not count it', async () => {
+      const pacer = { waitForSlot: vi.fn().mockRejectedValue(new SmsPacingError('+15551234567')) }
+      const transport = await createModule(configured, pacer)
+
+      await expect(transport.send({ to: '+15559876543', body: 'Hi' })).rejects.toBeInstanceOf(
+        SmsPacingError,
+      )
+      expect(mockClientSend).not.toHaveBeenCalled()
+    })
+
+    it('keeps earlier successes and leaves the rest owed when the rate is booked', async () => {
+      const pacer = {
+        waitForSlot: vi
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new SmsPacingError('+15551234567')),
+      }
+      mockClientSend.mockResolvedValue({ MessageId: 'm1' })
+      const transport = await createModule(configured, pacer)
+
+      const result = await transport.send({ to: ['+15559876543', '+15550000001'], body: 'Hi' })
+
+      expect(mockClientSend).toHaveBeenCalledTimes(1)
+      expect(result.results).toEqual([
+        { to: '+15559876543', success: true, messageId: 'm1' },
+        expect.objectContaining({ to: '+15550000001', success: false, transient: true }),
       ])
     })
   })

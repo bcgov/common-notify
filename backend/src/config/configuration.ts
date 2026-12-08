@@ -174,6 +174,11 @@ export default function configuration() {
       // Where the access key Secret is mounted; unset (local dev) logs SMS instead of sending.
       credentialsDir: process.env.AWS_SMS_CREDENTIALS_DIR,
       fromNumber: defaultSmsFrom,
+      // AWS's messages-per-second limit for each sending number; 0 sends unpaced.
+      sendsPerSecondPerNumber: Number.parseInt(
+        process.env.SMS_SENDS_PER_SECOND_PER_NUMBER || '1',
+        10,
+      ),
     },
 
     // Delivery Adapter Selection
@@ -249,12 +254,6 @@ export default function configuration() {
       ),
       smsDeliveryWorkerConcurrency: Number.parseInt(
         process.env.SMS_DELIVERY_WORKER_CONCURRENCY || '2',
-        10,
-      ),
-      // SMS jobs started per second across all pods; 0 is no limit. A job can hold several
-      // recipients, so set it below the sending number's AWS messages-per-second quota.
-      smsDeliveryJobsPerSecond: Number.parseInt(
-        process.env.SMS_DELIVERY_JOBS_PER_SECOND || '0',
         10,
       ),
       jobRetries: Number.parseInt(process.env.JOB_RETRIES || '3', 10),

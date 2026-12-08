@@ -56,8 +56,6 @@ function hasBody(payload: SmsPayload): boolean {
 export class SmsDeliveryWorker extends DeliveryWorker {
   readonly queueName = QueueName.SMS_DELIVERY
   readonly concurrency = { configKey: 'smsDeliveryWorkerConcurrency', default: 2 }
-  /** Keeps a burst under the sending number's AWS messages-per-second quota. */
-  readonly rateLimit = { configKey: 'smsDeliveryJobsPerSecond' }
   protected readonly channel = SMS_CHANNEL
   protected readonly logger = new Logger(SmsDeliveryWorker.name)
   /** Environment prefix added just before sending (not stored), empty for Prod */

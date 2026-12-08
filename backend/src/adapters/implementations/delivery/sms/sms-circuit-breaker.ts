@@ -4,6 +4,7 @@ import type Redis from 'ioredis'
 import { RedisCircuitBreaker } from '../../../../common/redis/circuit-breaker'
 import { createRedisClient, type RedisConfig } from '../../../../queue/redis-connection'
 import { isTransientDeliveryError } from '../../../delivery-errors'
+import { SmsPacingError } from './sms-send-pacer'
 import { SMS_CIRCUIT_KEY } from '../../../delivery-keys'
 import type { ISmsTransport } from '../../../interfaces'
 
@@ -35,7 +36,8 @@ export class SmsCircuitBreaker implements OnModuleInit, OnModuleDestroy {
       cooldownMs: 30_000,
       // Provider SDKs retry internally before giving up; allow for that.
       probeTimeoutMs: 120_000,
-      isFailure: isTransientDeliveryError,
+      // Our own pacing is not the provider failing.
+      isFailure: (error) => isTransientDeliveryError(error) && !(error instanceof SmsPacingError),
     })
   }
 

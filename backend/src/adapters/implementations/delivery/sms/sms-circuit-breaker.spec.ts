@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config'
 import { SmsCircuitBreaker } from './sms-circuit-breaker'
 import { RedisCircuitBreaker } from '../../../../common/redis/circuit-breaker'
 import { TransientDeliveryError } from '../../../delivery-errors'
+import { SmsPacingError } from './sms-send-pacer'
 
 vi.mock('../../../../queue/redis-connection', () => ({
   createRedisClient: vi.fn(() => ({ quit: vi.fn().mockResolvedValue('OK') })),
@@ -34,6 +35,8 @@ describe('SmsCircuitBreaker', () => {
     // Only an outage counts against the provider, not a bad number.
     expect(isFailure?.(new TransientDeliveryError('503'))).toBe(true)
     expect(isFailure?.(new Error('Invalid number'))).toBe(false)
+    // Nor our own pacing, which is transient but says nothing about the provider.
+    expect(isFailure?.(new SmsPacingError('+15551234567'))).toBe(false)
     run.mockRestore()
   })
 

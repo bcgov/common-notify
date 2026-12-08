@@ -243,24 +243,18 @@ export class QueueModule implements OnModuleInit, OnModuleDestroy, BeforeApplica
     }
   }
 
-  /** Run a worker against its queue at its configured concurrency and rate limit. */
+  /** Run a worker against its queue at its configured concurrency. */
   private startWorker<T>(processor: QueueProcessor<T>, redisConfig: RedisConfig): void {
     const concurrency =
       this.configService?.get<number>(`queue.${processor.concurrency.configKey}`) ||
       processor.concurrency.default
-    const rateKey = processor.rateLimit?.configKey
-    const jobsPerSecond = (rateKey && this.configService?.get<number>(`queue.${rateKey}`)) || 0
-    const limit = jobsPerSecond > 0 ? `, ${jobsPerSecond} jobs/s` : ''
-    this.logger.log(
-      `Registering ${processor.queueName} worker (concurrency=${concurrency}${limit})`,
-    )
+    this.logger.log(`Registering ${processor.queueName} worker (concurrency=${concurrency})`)
 
     const worker = createWorker<T>(
       processor.queueName,
       (job) => processor.process(job),
       redisConfig,
       concurrency,
-      jobsPerSecond,
     )
     const { onCompleted, onFailed } = processor
     if (onCompleted) {
