@@ -32,6 +32,7 @@ import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import {
   NotifyEventApiSendRequest,
   NotifyEventSendRequest,
+  NotifyEventSmsTestSendRequest,
   NotifyEventTestSendRequest,
 } from './schemas/notify-event-send-request'
 import { NotificationAcceptanceResponse } from './schemas/notification-acceptance-response.dto'
@@ -690,17 +691,36 @@ export class NotifySimpleFrontendController {
     return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 
+  /** Tests the event's email only; its SMS, if any, is not sent. */
   @Version('1')
-  @Post('event/test')
+  @Post('event/test/email')
   @HttpCode(202)
   @Roles(CstarRoleEnum.NOTIFY_OPERATIONS_ADMIN, CstarRoleEnum.NOTIFY_TEMPLATE_EDITOR)
   @UseGuards(FeatureFlagGuard)
   @FeatureFlag(FeatureFlagCode.EVENTS)
-  sendEventTest(
+  sendEventEmailTest(
     @Req() req: any,
     @Body() body: NotifyEventTestSendRequest,
   ): Promise<NotificationAcceptanceResponse> {
-    return this.submissionService.submit(req, body, { eventSend: 'test' })
+    return this.submissionService.submit(req, body, { eventSend: 'emailTest' })
+  }
+
+  /**
+   * Tests the event's SMS only; its email, if any, is not sent. The resolver refuses it when the
+   * tenant does not have SMS turned on - SmsChannelFeatureFlagGuard looks for an `sms` section in
+   * the body, which this request does not have.
+   */
+  @Version('1')
+  @Post('event/test/sms')
+  @HttpCode(202)
+  @Roles(CstarRoleEnum.NOTIFY_OPERATIONS_ADMIN, CstarRoleEnum.NOTIFY_TEMPLATE_EDITOR)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  sendEventSmsTest(
+    @Req() req: any,
+    @Body() body: NotifyEventSmsTestSendRequest,
+  ): Promise<NotificationAcceptanceResponse> {
+    return this.submissionService.submit(req, body, { eventSend: 'smsTest' })
   }
 
   @Version('1')

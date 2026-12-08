@@ -805,7 +805,7 @@ describe('EventNotificationResolver', () => {
     })
   })
 
-  describe('resolveTestSend', () => {
+  describe('resolveEmailTestSend', () => {
     beforeEach(() => {
       vi.mocked(eventRepository.findOne).mockResolvedValue(
         eventWith({ recipients: [recipient(EventRecipientKind.TO, 'event@gov.bc.ca')] as any }),
@@ -813,7 +813,7 @@ describe('EventNotificationResolver', () => {
     })
 
     it("sends to the addresses given rather than the event's own recipients", async () => {
-      const result = await resolver.resolveTestSend(
+      const result = await resolver.resolveEmailTestSend(
         'tenant-id',
         'event-id',
         { name: 'Ada' },
@@ -834,7 +834,7 @@ describe('EventNotificationResolver', () => {
     })
 
     it('does not expand CSTAR groups', async () => {
-      await resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+      await resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
         to: ['me@gov.bc.ca'],
       })
 
@@ -855,7 +855,7 @@ describe('EventNotificationResolver', () => {
       } as unknown as EventChannelSetting)
       vi.mocked(eventRepository.findOne).mockResolvedValue(event)
 
-      const result = await resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+      const result = await resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
         to: ['me@gov.bc.ca'],
       })
 
@@ -865,7 +865,7 @@ describe('EventNotificationResolver', () => {
 
     // Verification is a pass-through until there is a team member list to check against.
     it('sends to an address that is not the caller', async () => {
-      const result = await resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+      const result = await resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
         to: ['someone.else@gov.bc.ca'],
       })
 
@@ -879,7 +879,7 @@ describe('EventNotificationResolver', () => {
         ['two@gov.bc.ca', 'Grace'],
       ]
 
-      const result = await resolver.resolveTestSend(
+      const result = await resolver.resolveEmailTestSend(
         'tenant-id',
         'event-id',
         { name: 'fallback' },
@@ -893,7 +893,7 @@ describe('EventNotificationResolver', () => {
     })
 
     it('keeps merge rows whatever column the address sits in', async () => {
-      const result = await resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+      const result = await resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
         mergeArray: [
           ['name', 'to'],
           ['Ada', 'one@gov.bc.ca'],
@@ -927,7 +927,7 @@ describe('EventNotificationResolver', () => {
         reject('blocked@gov.bc.ca')
 
         await expect(
-          resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+          resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
             to: ['ok@gov.bc.ca', 'blocked@gov.bc.ca'],
           }),
         ).rejects.toBeInstanceOf(ForbiddenException)
@@ -937,7 +937,7 @@ describe('EventNotificationResolver', () => {
         reject('blocked@gov.bc.ca')
 
         await expect(
-          resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+          resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
             to: ['blocked@gov.bc.ca'],
           }),
         ).rejects.toThrow(/blocked@gov\.bc\.ca/)
@@ -947,7 +947,7 @@ describe('EventNotificationResolver', () => {
         reject('blocked@gov.bc.ca')
 
         await expect(
-          resolver.resolveTestSend('tenant-id', 'event-id', undefined, {
+          resolver.resolveEmailTestSend('tenant-id', 'event-id', undefined, {
             mergeArray: [
               ['name', 'to'],
               ['Ada', 'ok@gov.bc.ca'],
@@ -956,6 +956,141 @@ describe('EventNotificationResolver', () => {
           }),
         ).rejects.toBeInstanceOf(ForbiddenException)
       })
+    })
+  })
+
+  describe('resolveSmsTestSend', () => {
+    /** The default active email channel plus an SMS channel with its own number. */
+    const eventWithSms = (sms: Partial<EventChannelSetting> = {}) => {
+      const event = eventWith({
+        recipients: [recipient(EventRecipientKind.TO, 'event@gov.bc.ca')] as any,
+      })
+      event.channelSettings.push({
+        channelCode: NotificationChannel.SMS,
+        isDeleted: false,
+        active: true,
+        templateId: 'sms-template',
+        recipients: [recipient(EventRecipientKind.TO, '+12505550199')],
+        ...sms,
+      } as unknown as EventChannelSetting)
+      return event
+    }
+
+    beforeEach(() => {
+      vi.mocked(featureFlagService.getFlagsForTenant).mockResolvedValue({
+        [FeatureFlagCode.SMS_NOTIFICATIONS]: true,
+      })
+      vi.mocked(eventRepository.findOne).mockResolvedValue(eventWithSms())
+    })
+
+    it("sends only the SMS, to the numbers given rather than the event's own", async () => {
+      const result = await resolver.resolveSmsTestSend(
+        'tenant-id',
+        'event-id',
+        { name: 'Ada' },
+        { to: ['+12505550123'] },
+      )
+
+      expect(result).toEqual({
+        params: { name: 'Ada' },
+        sms: {
+          recipients: { to: ['+12505550123'] },
+          content: { templateId: 'sms-template' },
+        },
+      })
+      expect(JSON.stringify(result)).not.toContain('+12505550199')
+      expect(JSON.stringify(result)).not.toContain('event@gov.bc.ca')
+    })
+
+    it('normalises the numbers and sends one message per phone', async () => {
+      const result = await resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, {
+        to: ['250 555 0123', '+12505550123', '(604) 555-0147'],
+      })
+
+      expect(result.sms?.recipients.to).toEqual(['+12505550123', '+16045550147'])
+    })
+
+    it('passes merge rows through as a mail merge', async () => {
+      const mergeArray = [
+        ['to', 'name'],
+        ['+12505550123', 'Ada'],
+      ]
+
+      const result = await resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, {
+        mergeArray,
+      })
+
+      expect(result.sms?.recipients).toEqual({ mergeArray })
+    })
+
+    it('refuses an SMS test when the tenant does not have SMS, before looking up the event', async () => {
+      vi.mocked(featureFlagService.getFlagsForTenant).mockResolvedValue({})
+
+      await expect(
+        resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, { to: ['+12505550123'] }),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: 'SMS notifications are not enabled for this tenant',
+      })
+      expect(eventRepository.findOne).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'has no SMS settings',
+        eventWith({}),
+        'This event has no SMS notification settings to send with.',
+      ],
+      [
+        'has an inactive SMS',
+        eventWithSms({ active: false }),
+        'This event’s SMS notification is not active.',
+      ],
+      [
+        'has no SMS template',
+        eventWithSms({ templateId: null }),
+        'This event’s SMS notification has no template.',
+      ],
+    ])('refuses an event that %s', async (_case, event, message) => {
+      vi.mocked(eventRepository.findOne).mockResolvedValue(event)
+
+      const sent = resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, {
+        to: ['+12505550123'],
+      })
+
+      await expect(sent).rejects.toBeInstanceOf(UnprocessableEntityException)
+      await expect(sent).rejects.toThrow(message)
+    })
+
+    it('tests the SMS when the email is inactive', async () => {
+      const event = eventWithSms()
+      event.channelSettings[0].active = false
+      vi.mocked(eventRepository.findOne).mockResolvedValue(event)
+
+      const result = await resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, {
+        to: ['+12505550123'],
+      })
+
+      expect(result.sms?.recipients.to).toEqual(['+12505550123'])
+    })
+
+    it('fails the send when a number is not permitted', async () => {
+      const rule = vi
+        .spyOn(resolver as any, 'verifyTestRecipients')
+        .mockImplementation((numbers: any) =>
+          (numbers as string[]).filter((number) => number === '+12505550123'),
+        )
+
+      try {
+        // Checked once normalised, so the rule sees one form of each number.
+        await expect(
+          resolver.resolveSmsTestSend('tenant-id', 'event-id', undefined, {
+            to: ['250 555 0123'],
+          }),
+        ).rejects.toThrow(/\+12505550123/)
+      } finally {
+        rule.mockRestore()
+      }
     })
   })
 

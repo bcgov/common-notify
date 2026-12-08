@@ -164,7 +164,8 @@ const mockNotificationDedupService = {
 const mockEventNotificationResolver = {
   resolveEventId: vi.fn(),
   resolveSend: vi.fn(),
-  resolveTestSend: vi.fn(),
+  resolveEmailTestSend: vi.fn(),
+  resolveSmsTestSend: vi.fn(),
 }
 
 describe('Notify Controllers', () => {
@@ -862,34 +863,116 @@ describe('Notify Controllers', () => {
           },
         }
 
+        const resolvedSms = {
+          sms: {
+            recipients: { to: ['+12505550123'] },
+            content: { templateId: eventId },
+          },
+        }
+
+        /** What each test route needs in its body to get past validation. */
+        const testRecipients: Record<string, object> = {
+          event: {},
+          'event/test/email': { to: ['test@example.com'] },
+          'event/test/sms': { to: ['+12505550123'] },
+        }
+
         beforeEach(() => {
           mockEventNotificationResolver.resolveEventId.mockResolvedValue(eventId)
           mockEventNotificationResolver.resolveSend.mockResolvedValue(resolved)
-          mockEventNotificationResolver.resolveTestSend.mockResolvedValue(resolved)
+          mockEventNotificationResolver.resolveEmailTestSend.mockResolvedValue(resolved)
+          mockEventNotificationResolver.resolveSmsTestSend.mockResolvedValue(resolvedSms)
           mockNotificationDedupService.findDuplicate.mockResolvedValue(original)
         })
 
-        it.each(['event', 'event/test'])('accepts a short name on %s', async (route) => {
+        it.each([
+          ['event', mockEventNotificationResolver.resolveSend],
+          ['event/test/email', mockEventNotificationResolver.resolveEmailTestSend],
+          ['event/test/sms', mockEventNotificationResolver.resolveSmsTestSend],
+        ])('accepts a short name on %s', async (route, resolve) => {
           await request(app.getHttpServer())
             .post(`/api/v1/frontend/notifysimple/${route}`)
-            .send({
-              notificationEventType: '  Permit-Approved  ',
-              ...(route.endsWith('test') && { to: ['test@example.com'] }),
-            })
+            .send({ notificationEventType: '  Permit-Approved  ', ...testRecipients[route] })
             .expect(202)
           expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
             expect.any(String),
             'permit-approved',
           )
-          const resolve = route.endsWith('test')
-            ? mockEventNotificationResolver.resolveTestSend
-            : mockEventNotificationResolver.resolveSend
           expect(resolve.mock.calls[0][1]).toBe(eventId)
-          if (route.endsWith('test')) {
+          if (route !== 'event') {
             expect(mockNotificationService.create).toHaveBeenCalledWith(
               expect.objectContaining({ eventId }),
             )
           }
+        })
+
+        it('sends an SMS test through the SMS test resolver only', async () => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, to: ['250 555 0123'], params: { name: 'Ada' } })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSmsTestSend).toHaveBeenCalledWith(
+            expect.any(String),
+            eventId,
+            { name: 'Ada' },
+            { to: ['250 555 0123'] },
+          )
+          expect(mockEventNotificationResolver.resolveEmailTestSend).not.toHaveBeenCalled()
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+          expect(response.body.channels).toEqual(['sms'])
+          // Repeated on purpose while the event is adjusted, like the email test.
+          expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
+        })
+
+        it('passes SMS test merge rows to the SMS test resolver', async () => {
+          const mergeArray = [
+            ['to', 'name'],
+            ['+12505550123', 'Ada'],
+          ]
+          mockEventNotificationResolver.resolveSmsTestSend.mockResolvedValue({
+            sms: { recipients: { mergeArray }, content: { templateId: eventId } },
+          })
+
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, mergeArray })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSmsTestSend).toHaveBeenCalledWith(
+            expect.any(String),
+            eventId,
+            undefined,
+            { mergeArray },
+          )
+        })
+
+        it.each([
+          ['no numbers', {}, 'to'],
+          ['an empty list', { to: [] }, 'to'],
+          ['an invalid number', { to: ['not-a-phone'] }, 'to[0]'],
+          ['an email address', { to: ['test@example.com'] }, 'to[0]'],
+          [
+            'too many numbers',
+            { to: Array.from({ length: 6 }, (_, i) => `+1250555010${i}`) },
+            'to',
+          ],
+          ['merge rows without a "to" column', { mergeArray: [['name'], ['Ada']] }, 'mergeArray'],
+        ])('rejects an SMS test with %s', async (_case, recipients, field) => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, ...recipients })
+            .expect(400)
+
+          expect(Object.keys(response.body.fieldErrors ?? {})).toContain(field)
+          expect(mockEventNotificationResolver.resolveSmsTestSend).not.toHaveBeenCalled()
+        })
+
+        it('no longer serves the old test route', async () => {
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test')
+            .send({ eventId, to: ['test@example.com'] })
+            .expect(404)
         })
 
         it.each([
@@ -907,7 +990,7 @@ describe('Notify Controllers', () => {
 
         it('sends every test, even one identical to an earlier send', async () => {
           const response = await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'] })
             .expect(202)
 
@@ -918,7 +1001,7 @@ describe('Notify Controllers', () => {
         })
 
         it('sends every merge test, even one identical to an earlier send', async () => {
-          mockEventNotificationResolver.resolveTestSend.mockResolvedValue({
+          mockEventNotificationResolver.resolveEmailTestSend.mockResolvedValue({
             email: {
               content: { templateId: eventId },
               recipients: { mergeArray: [['to'], ['test@example.com']] },
@@ -926,7 +1009,7 @@ describe('Notify Controllers', () => {
           })
 
           const response = await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({
               notificationEventType: 'permit-approved',
               mergeArray: [['to'], ['test@example.com']],
@@ -1219,7 +1302,7 @@ describe('Notify Controllers', () => {
           )
         })
 
-        it.each(['event', 'event/test'])(
+        it.each(['event', 'event/test/email', 'event/test/sms'])(
           'returns 404 for an unavailable short name on %s',
           async (route) => {
             mockEventNotificationResolver.resolveEventId.mockRejectedValueOnce(
@@ -1227,10 +1310,11 @@ describe('Notify Controllers', () => {
             )
             await request(app.getHttpServer())
               .post(`/api/v1/frontend/notifysimple/${route}`)
-              .send({ notificationEventType: 'unavailable' })
+              .send({ notificationEventType: 'unavailable', ...testRecipients[route] })
               .expect(404)
             expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
-            expect(mockEventNotificationResolver.resolveTestSend).not.toHaveBeenCalled()
+            expect(mockEventNotificationResolver.resolveEmailTestSend).not.toHaveBeenCalled()
+            expect(mockEventNotificationResolver.resolveSmsTestSend).not.toHaveBeenCalled()
             expect(mockNotificationService.create).not.toHaveBeenCalled()
           },
         )
@@ -1257,7 +1341,7 @@ describe('Notify Controllers', () => {
 
         it('queues a test send at the priority it asks for', async () => {
           await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'], priority: 'high' })
             .expect(202)
 
@@ -1274,7 +1358,7 @@ describe('Notify Controllers', () => {
           mockFeatureFlagService.isEnabled.mockResolvedValue(false)
 
           await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'], priority: 'high' })
             .expect(202)
 

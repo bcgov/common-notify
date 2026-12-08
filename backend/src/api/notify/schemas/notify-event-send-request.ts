@@ -1,5 +1,6 @@
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
   IsObject,
@@ -15,6 +16,8 @@ import { Transform, Type } from 'class-transformer'
 import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
 import { EventIdentifierValidator } from './validators/event-identifier.validator'
 import { IsValidMergeArray } from './validators/merge-array.validator'
+import { IsNormalizablePhoneNumber } from './validators/normalizable-phone-number.validator'
+import { e164RecipientMessage } from './notify-sms-recipients'
 import {
   EventChannelValues,
   NotifyEventAugments,
@@ -183,6 +186,48 @@ export class NotifyEventTestSendRequest extends NotifyEventSendRequest {
     example: [
       ['to', 'firstName'],
       ['someone@gov.bc.ca', 'Alice'],
+    ],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(TEST_SEND_MAX_MERGE_ROWS)
+  @IsValidMergeArray()
+  mergeArray?: string[][]
+}
+
+@ApiSchema({
+  description:
+    'Send a test of an event’s SMS notification. Identical to a real SMS send except that the ' +
+    'recipients are supplied rather than taken from the event, and are checked against who the ' +
+    'caller is allowed to send a test to.',
+})
+export class NotifyEventSmsTestSendRequest extends NotifyEventSendRequest {
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Phone numbers to send the test to. Required unless `mergeArray` is given: there is no ' +
+      'number on the caller’s account to fall back on. Every number is checked - this route ' +
+      'cannot be used to send to arbitrary recipients.',
+    example: ['+12505550123'],
+  })
+  @ValidateIf((request: NotifyEventSmsTestSendRequest) => request.mergeArray === undefined)
+  @IsArray({ message: 'to must list the numbers to send the test to, unless mergeArray is given' })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(TEST_SEND_MAX_RECIPIENTS)
+  @IsString({ each: true })
+  @IsNormalizablePhoneNumber({ each: true, message: e164RecipientMessage })
+  to?: string[]
+
+  @ApiPropertyOptional({
+    type: 'array',
+    items: { type: 'array', items: { type: 'string' } },
+    description:
+      'Rows to send a personalised test to, one message per row. The first row is the header ' +
+      'and must include a "to" column of phone numbers; the other columns supply that row’s own ' +
+      'template values, overriding `params`. Mutually exclusive with `to`.',
+    example: [
+      ['to', 'firstName'],
+      ['+12505550123', 'Alice'],
     ],
   })
   @IsOptional()

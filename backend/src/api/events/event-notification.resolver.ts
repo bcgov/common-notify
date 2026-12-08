@@ -315,17 +315,52 @@ export class EventNotificationResolver {
   }
 
   /**
-   * Test send: sent to the recipients given rather than the event's own, and only if every one of
-   * them is permitted. One address that is not fails the request.
+   * Email test send: the event's email, sent to the recipients given rather than the event's own,
+   * and only if every one of them is permitted. One address that is not fails the request. Never
+   * includes an SMS, whatever the event's SMS settings.
    */
-  async resolveTestSend(
+  async resolveEmailTestSend(
     tenantId: string,
     eventId: string,
     params: Record<string, unknown> | undefined,
     recipients: TestRecipients,
   ): Promise<NotifySimpleRequest> {
-    const setting = await this.findSendableEmailSetting(tenantId, eventId)
+    const setting = await this.findSendableSetting(tenantId, eventId, NotificationChannel.EMAIL)
+    this.assertTestRecipientsPermitted(recipients)
+    return { params, email: this.toEmailSection(setting, recipients) } as NotifySimpleRequest
+  }
 
+  /**
+   * SMS test send: the SMS counterpart of resolveEmailTestSend. Never includes an email. Listed
+   * numbers are normalised to E.164 and deduplicated, as a full send's are; merge rows are left
+   * to the merge pipeline, which validates and normalises each row's number.
+   */
+  async resolveSmsTestSend(
+    tenantId: string,
+    eventId: string,
+    params: Record<string, unknown> | undefined,
+    recipients: TestRecipients,
+  ): Promise<NotifySimpleRequest> {
+    const setting = await this.findSendableSetting(tenantId, eventId, NotificationChannel.SMS)
+    const normalised: TestRecipients =
+      'mergeArray' in recipients
+        ? recipients
+        : {
+            to: [
+              ...new Set(
+                recipients.to.map((number) => this.phoneNumberService.normalize(number) ?? number),
+              ),
+            ],
+          }
+    this.assertTestRecipientsPermitted(normalised)
+    return {
+      params,
+      sms: { recipients: normalised, content: { templateId: setting.templateId as string } },
+    } as NotifySimpleRequest
+  }
+
+  /** Fails fast if any of a test's recipients may not be sent a test. */
+  private assertTestRecipientsPermitted(recipients: TestRecipients): void {
     // A merge addresses its own rows, so the addresses sit in each row's "to" column rather than
     // in a list of their own.
     let addresses: string[]
@@ -338,7 +373,6 @@ export class EventNotificationResolver {
       addresses = recipients.to
     }
 
-    // Fail fast if any addresses included are not allowed
     const rejected = this.verifyTestRecipients(addresses)
     if (rejected.length > 0) {
       throw new ForbiddenException(
@@ -346,8 +380,6 @@ export class EventNotificationResolver {
           'Remove them and send the test again.',
       )
     }
-
-    return { params, email: this.toEmailSection(setting, recipients) } as NotifySimpleRequest
   }
 
   /**
@@ -382,17 +414,30 @@ export class EventNotificationResolver {
     return []
   }
 
-  /** The event's live EMAIL channel setting, or the reason it cannot be sent. */
-  private async findSendableEmailSetting(
+  /**
+   * The event's live setting for one channel, or the reason a test cannot be sent on it. SMS is
+   * refused outright when the tenant does not have it turned on, before the event is looked up.
+   */
+  private async findSendableSetting(
     tenantId: string,
     eventId: string,
+    channel: NotificationChannel.EMAIL | NotificationChannel.SMS,
   ): Promise<EventChannelSetting> {
+    const isSms = channel === NotificationChannel.SMS
+    if (isSms && !(await this.isSmsEnabled(tenantId))) {
+      throw new ForbiddenException('SMS notifications are not enabled for this tenant')
+    }
+
     const event = await this.findEvent(tenantId, eventId)
-    const setting = this.liveSetting(event, NotificationChannel.EMAIL)
-    this.assertChannelActive(setting, 'email')
+    const setting = this.liveSetting(event, channel)
+    this.assertChannelActive(setting, isSms ? 'SMS' : 'email')
 
     if (!setting.templateId) {
-      throw new UnprocessableEntityException('This event has no template to send.')
+      throw new UnprocessableEntityException(
+        isSms
+          ? 'This event’s SMS notification has no template.'
+          : 'This event has no template to send.',
+      )
     }
 
     return setting

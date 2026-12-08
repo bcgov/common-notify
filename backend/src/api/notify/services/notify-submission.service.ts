@@ -49,7 +49,8 @@ type UsageEntry = { channel: string; count: number; countExplanation?: string }
 
 type MergeRecipient = { address: string; params: Record<string, unknown> }
 
-export type EventSendMode = 'full' | 'test'
+/** A full send, or a test of one channel: each test route sends on its own channel only. */
+export type EventSendMode = 'full' | 'emailTest' | 'smsTest'
 
 export interface SubmitOptions {
   /**
@@ -126,7 +127,7 @@ export class NotifySubmissionService {
 
       // A test send is repeated on purpose while the sender and header are adjusted, and those
       // are applied by the delivery worker, so they are not in the fingerprint.
-      const skipDedup = options.eventSend === 'test'
+      const skipDedup = options.eventSend !== undefined && options.eventSend !== 'full'
 
       let eventId: string | undefined
       if (options.eventSend) {
@@ -439,28 +440,32 @@ export class NotifySubmissionService {
       )
     }
 
+    const resolveTest =
+      mode === 'smsTest'
+        ? resolver.resolveSmsTestSend.bind(resolver)
+        : resolver.resolveEmailTestSend.bind(resolver)
+
     // Recipients chosen on the test send screen. The resolver decides which of them are allowed.
     // Merge rows carry a value set per recipient, so each one receives a different message.
     if (request.mergeArray?.length) {
-      return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
+      return resolveTest(tenantId, request.eventId, request.params, {
         mergeArray: request.mergeArray,
       })
     }
 
-    if (request.to?.length) {
-      return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
-        to: request.to,
-      })
+    // An SMS test always has one or the other: its request requires `to` without `mergeArray`.
+    if (request.to?.length || mode === 'smsTest') {
+      return resolveTest(tenantId, request.eventId, request.params, { to: request.to ?? [] })
     }
 
-    // None given, so the test goes back to whoever asked for it.
+    // None given, so the email test goes back to whoever asked for it.
     if (typeof caller.email !== 'string' || !caller.email.trim()) {
       throw new BadRequestException(
         'Your account has no email address, so there is nowhere to send a test notification',
       )
     }
 
-    return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
+    return resolveTest(tenantId, request.eventId, request.params, {
       to: [caller.email],
     })
   }

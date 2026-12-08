@@ -356,7 +356,7 @@ export async function sendEventTestEmail(
   recipients?: { to: string[] } | { mergeArray: string[][] },
 ): Promise<EventSendResponse> {
   try {
-    const apiParams = generateApiParameters('/api/v1/frontend/notifysimple/event/test')
+    const apiParams = generateApiParameters('/api/v1/frontend/notifysimple/event/test/email')
     return await post<EventSendResponse>({
       ...apiParams,
       data: { eventId, params, ...recipients },
