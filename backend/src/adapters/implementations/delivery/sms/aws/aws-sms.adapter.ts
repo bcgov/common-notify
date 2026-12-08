@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import {
   PinpointSMSVoiceV2Client,
@@ -12,11 +12,18 @@ import {
 } from '../../../../interfaces'
 import { TransientDeliveryError, transientFromProviderError } from '../../../../delivery-errors'
 import { mountedAccessKeyProvider } from './aws-sms-credentials'
+import { SmsSendPacer } from '../sms-send-pacer'
 
 /** The worker sends a NotifySmsChannel (`recipients.to`, `content.body`) rather than the flat shape. */
 type SmsSendInput = SendSmsOptions & {
   recipients?: { to?: string | string[] }
   content?: { body?: string }
+}
+
+type SendEachOutcome = {
+  results: SmsRecipientResult[]
+  /** What stopped the send part-way, leaving the rest owed. */
+  stoppedBy?: TransientDeliveryError
 }
 
 const toArray = (to: string | string[] | undefined): string[] => {
@@ -31,7 +38,10 @@ export class AwsSmsTransport implements ISmsTransport {
   private readonly logger = new Logger(AwsSmsTransport.name)
   private readonly client: PinpointSMSVoiceV2Client | null = null
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly pacer?: SmsSendPacer,
+  ) {
     // The key rotates every two days, so it is read from the mounted Secret files rather than
     // from environment variables, which a running pod never sees change.
     const credentialsDir = this.configService.get<string>('awsSms.credentialsDir')
@@ -59,18 +69,20 @@ export class AwsSmsTransport implements ISmsTransport {
    *
    * Each outcome is captured rather than allowed to escape, so a failure part-way through does
    * not lose the earlier successes and get them messaged again on the queue's retry. The SDK has
-   * already retried throttling and 5xx by the time a send throws.
+   * already retried throttling and 5xx by the time a send throws. Each send first waits for its
+   * number's slot under AWS's per-number rate limit.
    */
   private async sendEach(
     toNumbers: string[],
     body: string,
     from: string,
     tag: string | undefined,
-  ): Promise<SmsRecipientResult[]> {
+  ): Promise<SendEachOutcome> {
     const results: SmsRecipientResult[] = []
 
     for (const [index, recipient] of toNumbers.entries()) {
       try {
+        await this.pacer?.waitForSlot(from)
         const response = await this.client!.send(
           new SendTextMessageCommand({
             DestinationPhoneNumber: recipient,
@@ -83,7 +95,8 @@ export class AwsSmsTransport implements ISmsTransport {
         )
         results.push({ to: recipient, success: true, messageId: response.MessageId })
       } catch (error) {
-        // AWS unavailable: stop, and leave this recipient and the rest owed.
+        // AWS unavailable, or the number's send rate booked: stop, and leave this recipient and
+        // the rest owed.
         const transient = transientFromProviderError(error, 'AWS SMS')
         if (transient) {
           this.logger.warn(
@@ -92,7 +105,7 @@ export class AwsSmsTransport implements ISmsTransport {
           for (const owed of toNumbers.slice(index)) {
             results.push({ to: owed, success: false, error: transient.message, transient: true })
           }
-          return results
+          return { results, stoppedBy: transient }
         }
 
         const errorMessage = error instanceof Error ? error.message : String(error)
@@ -101,7 +114,7 @@ export class AwsSmsTransport implements ISmsTransport {
       }
     }
 
-    return results
+    return { results }
   }
 
   async send(options: SendSmsOptions): Promise<SendSmsResult> {
@@ -124,7 +137,12 @@ export class AwsSmsTransport implements ISmsTransport {
       }
     }
 
-    const recipientResults = await this.sendEach(toNumbers, body, from, options.tag)
+    const { results: recipientResults, stoppedBy } = await this.sendEach(
+      toNumbers,
+      body,
+      from,
+      options.tag,
+    )
 
     const succeeded = recipientResults.filter((result) => result.success)
     if (succeeded.length > 0 || recipientResults.length === 0) {
@@ -138,9 +156,8 @@ export class AwsSmsTransport implements ISmsTransport {
     // Every recipient failing is systemic - a bad credential, an unregistered number - and worth
     // a retry of the whole job. A partial failure is not: the successes must not be repeated.
     const message = `AWS SMS send failed for all ${recipientResults.length} recipient(s)`
-    if (recipientResults.every((result) => result.transient)) {
-      throw new TransientDeliveryError(recipientResults[0]?.error ?? message, 502)
-    }
+    // Rethrown as it was, so the circuit breaker can tell our own pacing from AWS failing.
+    if (stoppedBy && recipientResults.every((result) => result.transient)) throw stoppedBy
     throw new Error(message)
   }
 }
