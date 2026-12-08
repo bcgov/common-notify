@@ -142,8 +142,6 @@ describe('GcNotifyInternalExecutionService', () => {
         { provide: EventNotificationResolver, useValue: {} },
         { provide: TenantsService, useValue: mockTenantsService },
         { provide: FeatureFlagService, useValue: mockFeatureFlagService },
-        { provide: TenantsService, useValue: { assertCanSend: vi.fn() } },
-        { provide: FeatureFlagService, useValue: {} },
         NotifySubmissionService,
       ],
     }).compile()
