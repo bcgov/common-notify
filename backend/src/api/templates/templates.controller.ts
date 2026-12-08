@@ -215,6 +215,16 @@ export class TemplatesController {
           engineCode: 'handlebars',
         },
       },
+      permitApprovedSms: {
+        summary: 'SMS template for the permit-approved event',
+        value: {
+          name: 'Permit approved SMS',
+          description: 'Text sent when a permit application is approved',
+          channelCode: 'SMS',
+          body: 'Hi {{firstName}}, permit {{permitNumber}} has been approved.',
+          engineCode: 'handlebars',
+        },
+      },
       sms: {
         summary: 'SMS template',
         value: {

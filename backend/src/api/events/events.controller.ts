@@ -367,6 +367,15 @@ export class EventsController {
           to: ['+12505550123'],
         },
       },
+      severalRecipients: {
+        summary: 'Several recipients',
+        description: 'Numbers are normalised to E.164 when saved.',
+        value: {
+          active: true,
+          templateId: '5c8e2a94-1f6b-4d37-9a0c-7e3b1d6f2a58',
+          to: ['+12505550123', '604 555 0147'],
+        },
+      },
       draft: {
         summary: 'Save as a draft',
         value: { active: false, templateId: null, to: ['+12505550123'] },
@@ -410,6 +419,10 @@ export class EventsController {
       activate: {
         summary: 'Switch the channel on with the stored settings',
         value: { active: true },
+      },
+      template: {
+        summary: 'Change the template',
+        value: { templateId: '5c8e2a94-1f6b-4d37-9a0c-7e3b1d6f2a58' },
       },
       recipients: { summary: 'Replace the recipients', value: { to: ['+12505550123'] } },
     },

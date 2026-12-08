@@ -843,6 +843,14 @@ export class NotifyEventController {
           augments: { email: { recipients: { to: ['caseworker@gov.bc.ca'] } } },
         },
       },
+      smsOnly: {
+        summary: 'Send the SMS only, to a given number',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: {}, sms: { recipients: { to: ['+12505550123'] } } },
+        },
+      },
       channelParams: {
         summary: 'Give the email its own values',
         value: {
