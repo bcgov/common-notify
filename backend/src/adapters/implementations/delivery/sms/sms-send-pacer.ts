@@ -3,7 +3,11 @@ import { ConfigService } from '@nestjs/config'
 import type Redis from 'ioredis'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describeError } from '../../../../common/utils/describe-error'
-import { createRedisClient, type RedisConfig } from '../../../../queue/redis-connection'
+import {
+  createSendPathRedisClient,
+  waitForRedisReady,
+  type RedisConfig,
+} from '../../../../queue/redis-connection'
 import { TransientDeliveryError } from '../../../delivery-errors'
 import { smsPaceKey } from '../../../delivery-keys'
 
@@ -54,14 +58,9 @@ export class SmsSendPacer implements OnModuleInit, OnModuleDestroy {
   constructor(configService: ConfigService) {
     const perSecond = configService.get<number>('awsSms.sendsPerSecondPerNumber') ?? 0
     const redisConfig = configService.get<RedisConfig>('redis')
-    if (!redisConfig || !(perSecond > 0)) return
+    if (!redisConfig || !Number.isFinite(perSecond) || perSecond <= 0) return
     this.intervalMs = Math.ceil(1000 / perSecond)
-    this.redis = createRedisClient(redisConfig, SmsSendPacer.name, {
-      // On the send path: a Redis outage has to fall back to sending in milliseconds.
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      commandTimeout: 250,
-    })
+    this.redis = createSendPathRedisClient(redisConfig, SmsSendPacer.name)
   }
 
   /** Wait for `from`'s next send slot. Throws SmsPacingError if it is too far off. */
@@ -80,17 +79,8 @@ export class SmsSendPacer implements OnModuleInit, OnModuleDestroy {
     if (waitMs > 0) await sleep(waitMs)
   }
 
-  /** With no offline queue a command sent mid-handshake is rejected; see SmsCircuitBreaker. */
   async onModuleInit(): Promise<void> {
-    const redis = this.redis
-    if (!redis || redis.status === 'ready') return
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, CONNECT_WAIT_MS)
-      redis.once('ready', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+    await waitForRedisReady(this.redis, CONNECT_WAIT_MS)
   }
 
   async onModuleDestroy(): Promise<void> {

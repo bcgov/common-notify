@@ -5,8 +5,9 @@ import { RedisCircuitBreaker } from '../../../../common/redis/circuit-breaker'
 import { TransientDeliveryError } from '../../../delivery-errors'
 import { SmsPacingError } from './sms-send-pacer'
 
-vi.mock('../../../../queue/redis-connection', () => ({
-  createRedisClient: vi.fn(() => ({ quit: vi.fn().mockResolvedValue('OK') })),
+vi.mock('../../../../queue/redis-connection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../queue/redis-connection')>()),
+  createSendPathRedisClient: vi.fn(() => ({ quit: vi.fn().mockResolvedValue('OK') })),
 }))
 
 const config = (redis: unknown) => ({ get: () => redis }) as unknown as ConfigService

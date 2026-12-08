@@ -2,7 +2,11 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import type Redis from 'ioredis'
 import { RedisCircuitBreaker } from '../../../../common/redis/circuit-breaker'
-import { createRedisClient, type RedisConfig } from '../../../../queue/redis-connection'
+import {
+  createSendPathRedisClient,
+  waitForRedisReady,
+  type RedisConfig,
+} from '../../../../queue/redis-connection'
 import { isTransientDeliveryError } from '../../../delivery-errors'
 import { SmsPacingError } from './sms-send-pacer'
 import { SMS_CIRCUIT_KEY } from '../../../delivery-keys'
@@ -24,12 +28,8 @@ export class SmsCircuitBreaker implements OnModuleInit, OnModuleDestroy {
   constructor(configService: ConfigService) {
     const redisConfig = configService.get<RedisConfig>('redis')
     if (!redisConfig) return
-    this.redis = createRedisClient(redisConfig, SmsCircuitBreaker.name, {
-      // On the send path: a Redis outage has to fall back to sending in milliseconds.
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      commandTimeout: 250,
-    })
+    // On the send path: a Redis outage has to fall back to sending in milliseconds.
+    this.redis = createSendPathRedisClient(redisConfig, SmsCircuitBreaker.name)
     this.breaker = new RedisCircuitBreaker(this.redis, SMS_CIRCUIT_KEY, {
       failureThreshold: 5,
       windowMs: 10_000,
@@ -48,17 +48,8 @@ export class SmsCircuitBreaker implements OnModuleInit, OnModuleDestroy {
     return { name: transport.name, send: (options) => breaker.run(() => transport.send(options)) }
   }
 
-  /** With no offline queue a command sent mid-handshake is rejected; see ChesEmailTransport. */
   async onModuleInit(): Promise<void> {
-    const redis = this.redis
-    if (!redis || redis.status === 'ready') return
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, CONNECT_WAIT_MS)
-      redis.once('ready', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+    await waitForRedisReady(this.redis, CONNECT_WAIT_MS)
   }
 
   async onModuleDestroy(): Promise<void> {

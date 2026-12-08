@@ -6,8 +6,9 @@ import { TransientDeliveryError } from '../../../delivery-errors'
 import { smsPaceKey } from '../../../delivery-keys'
 
 const redisEval = vi.fn()
-vi.mock('../../../../queue/redis-connection', () => ({
-  createRedisClient: vi.fn(() => ({
+vi.mock('../../../../queue/redis-connection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../queue/redis-connection')>()),
+  createSendPathRedisClient: vi.fn(() => ({
     eval: redisEval,
     status: 'ready',
     quit: vi.fn().mockResolvedValue('OK'),
