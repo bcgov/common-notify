@@ -1001,6 +1001,29 @@ describe('Notify Controllers', () => {
           })
         })
 
+        it('passes SMS overrides and augments, and an empty override, to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const overrides = {
+            email: {},
+            sms: {
+              recipients: { to: ['+12505550123'] },
+              content: { body: 'Hi {{firstName}}' },
+              delayedSend: '2099-01-01T00:00:00Z',
+            },
+          }
+          const augments = { sms: { recipients: { to: ['+16045550147'] } } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', overrides, augments })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            overrides,
+            augments,
+          })
+        })
+
         it('passes channel params on POST /api/v1/notifyevent to the resolver', async () => {
           mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
           const email = { params: { greeting: 'Dear' } }
@@ -1020,16 +1043,58 @@ describe('Notify Controllers', () => {
 
         it.each([
           [
-            'sms override',
-            { overrides: { sms: {} } },
-            'overrides.sms',
-            'is not yet supported for event sends',
+            'sms augment without recipients',
+            { augments: { sms: {} } },
+            'augments.sms.recipients',
+            'should not be null or undefined',
           ],
           [
-            'sms augment',
-            { augments: { sms: {} } },
-            'augments.sms',
-            'is not yet supported for event sends',
+            'invalid sms number',
+            { overrides: { sms: { recipients: { to: ['not-a-number'] } } } },
+            'overrides.sms.recipients.to[0]',
+            'is not a valid phone number',
+          ],
+          [
+            'sms override mergeArray',
+            { overrides: { sms: { recipients: { mergeArray: [['to'], ['+12505550123']] } } } },
+            'overrides.sms.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'sms augment mergeArray',
+            { augments: { sms: { recipients: { mergeArray: [['to'], ['+12505550123']] } } } },
+            'augments.sms.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'sms override attachments',
+            { overrides: { sms: { attachments: [] } } },
+            'overrides.sms.attachments',
+            'are not supported on event sends',
+          ],
+          [
+            'sms subject',
+            { overrides: { sms: { content: { subject: 'Hi', body: 'Hi' } } } },
+            'overrides.sms.content.property',
+            'subject should not exist',
+          ],
+          [
+            'sms templateId with inline body',
+            { overrides: { sms: { content: { templateId: eventId, body: 'Hi' } } } },
+            'overrides.sms.content.templateId',
+            'cannot be combined',
+          ],
+          [
+            'sms content that renders nothing',
+            { overrides: { sms: { content: {} } } },
+            'overrides.sms.content',
+            'must provide a templateId or inline content',
+          ],
+          [
+            'sms delayedSend in the past',
+            { overrides: { sms: { delayedSend: '2000-01-01T00:00:00Z' } } },
+            'overrides.sms.delayedSend',
+            'future',
           ],
           [
             'override mergeArray',

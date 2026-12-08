@@ -783,6 +783,25 @@ export class NotifyEventController {
           augments: { email: { recipients: { cc: ['caseworker@gov.bc.ca'] } } },
         },
       },
+      skipSms: {
+        summary: 'Send the email only, not the SMS',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { sms: {} },
+        },
+      },
+      adjustSms: {
+        summary: 'Change the SMS text and text an extra number',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: {
+            sms: { content: { body: 'Hi {{firstName}}, permit {{permitNumber}} is approved.' } },
+          },
+          augments: { sms: { recipients: { to: ['+12505550123'] } } },
+        },
+      },
       channelParams: {
         summary: 'Give one channel its own values',
         value: {

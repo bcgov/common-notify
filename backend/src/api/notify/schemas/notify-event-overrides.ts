@@ -17,8 +17,15 @@ import {
   PickType,
 } from '@nestjs/swagger'
 import { ApiOneOfOptional } from './api-one-of.decorator'
-import { NotifyContent, NotifyEmailInlineContent, NotifyTemplateContent } from './notify-content'
+import {
+  NotifyContent,
+  NotifyEmailInlineContent,
+  NotifySmsContent,
+  NotifySmsInlineContent,
+  NotifyTemplateContent,
+} from './notify-content'
 import { NotifyEmailRecipients } from './notify-email-recipients'
+import { NotifySmsRecipients } from './notify-sms-recipients'
 import { IsFutureDateString } from './validators/date-string.validator'
 import { ValidateTemplateOrRenderer } from './validators/template-or-renderer.validator'
 
@@ -41,6 +48,19 @@ export interface EventEmailOverride {
   delayedSend?: string
 }
 
+/** The SMS recipient list a caller can replace or add to on an event send. */
+export interface EventSmsRecipients {
+  to?: string[]
+}
+
+/** What an API caller changes about an event's SMS for one send. As EventEmailOverride. */
+export interface EventSmsOverride {
+  recipients?: EventSmsRecipients
+  /** Replaces the event's template as a whole: a templateId, or an inline body. */
+  content?: NotifySmsContent
+  delayedSend?: string
+}
+
 /** Values a caller supplies for one channel of an event send. */
 export interface EventChannelValues {
   /** Merged over the send's top-level params, for this channel only. */
@@ -48,17 +68,18 @@ export interface EventChannelValues {
 }
 
 /**
- * Per-send changes to an event's settings. Overrides replace, augments add;
- * `email` and `sms` carry each channel's own params.
+ * Per-send changes to an event's settings. Overrides replace, augments add; an override of `{}`
+ * turns that channel off for the send. `email` and `sms` carry each channel's own params.
  */
 export interface EventSendAdjustments {
-  overrides?: { email?: EventEmailOverride }
-  augments?: { email?: { recipients?: EventRecipientLists } }
+  overrides?: { email?: EventEmailOverride; sms?: EventSmsOverride }
+  augments?: {
+    email?: { recipients?: EventRecipientLists }
+    sms?: { recipients?: EventSmsRecipients }
+  }
   email?: EventChannelValues
   sms?: EventChannelValues
 }
-
-const SMS_NOT_SUPPORTED = 'sms is not yet supported for event sends'
 
 /**
  * Accepts the field only so it can be refused with a reason. Without it, forbidNonWhitelisted
@@ -75,9 +96,9 @@ const RendersSomething = () =>
   ValidateBy({
     name: 'rendersSomething',
     validator: {
-      validate: (content: NotifyContent | undefined) =>
+      validate: (content: { templateId?: string; subject?: string; body?: string } | undefined) =>
         !content || !!(content.templateId || content.subject || content.body),
-      defaultMessage: () => 'content must provide a templateId or inline content (subject/body)',
+      defaultMessage: () => 'content must provide a templateId or inline content',
     },
   })
 
@@ -139,8 +160,66 @@ export class NotifyEventEmailOverride implements EventEmailOverride {
 }
 
 @ApiSchema({
+  name: 'EventSmsRecipients',
+  description: 'The SMS recipient list for one event send.',
+})
+export class NotifyEventSmsRecipients
+  extends PickType(NotifySmsRecipients, ['to'] as const)
+  implements EventSmsRecipients
+{
+  @NotSupported('mergeArray is not supported on event sends')
+  mergeArray?: never
+}
+
+@ApiSchema({
+  name: 'EventSmsOverride',
+  description:
+    'Replaces parts of the event’s SMS for this send. Anything not supplied comes from the event.',
+})
+@ValidateTemplateOrRenderer()
+@ApiExtraModels(NotifyTemplateContent, NotifySmsInlineContent)
+export class NotifyEventSmsOverride implements EventSmsOverride {
+  @ApiPropertyOptional({
+    type: NotifyEventSmsRecipients,
+    description: 'Replaces the event’s SMS recipients.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventSmsRecipients)
+  recipients?: NotifyEventSmsRecipients
+
+  @ApiOneOfOptional({
+    description: 'Replaces the event’s template: another stored SMS template, or an inline body.',
+    oneOf: [
+      { $ref: getSchemaPath(NotifyTemplateContent) },
+      { $ref: getSchemaPath(NotifySmsInlineContent) },
+    ],
+  })
+  @IsOptional()
+  @ValidateNested()
+  @RendersSomething()
+  @Type(() => NotifySmsContent)
+  content?: NotifySmsContent
+
+  @ApiPropertyOptional({
+    description:
+      'Hold the message until this time. One send has one schedule: when the email is ' +
+      'overridden too, both must give the same time.',
+    example: '2027-06-01T16:00:00Z',
+  })
+  @IsOptional()
+  @IsFutureDateString()
+  delayedSend?: string
+
+  @NotSupported('attachments are not supported on event sends')
+  attachments?: never
+}
+
+@ApiSchema({
   name: 'EventOverrides',
-  description: 'Replaces parts of the event’s settings for this send. Email only.',
+  description:
+    'Replaces parts of the event’s settings for this send. An empty object for a channel ' +
+    '(e.g. "sms": {}) turns that channel off for this send.',
 })
 export class NotifyEventOverrides {
   @ApiPropertyOptional({ type: NotifyEventEmailOverride })
@@ -149,8 +228,11 @@ export class NotifyEventOverrides {
   @Type(() => NotifyEventEmailOverride)
   email?: NotifyEventEmailOverride
 
-  @NotSupported(SMS_NOT_SUPPORTED)
-  sms?: never
+  @ApiPropertyOptional({ type: NotifyEventSmsOverride })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventSmsOverride)
+  sms?: NotifyEventSmsOverride
 }
 
 @ApiSchema({
@@ -169,8 +251,23 @@ export class NotifyEventEmailAugment {
 }
 
 @ApiSchema({
+  name: 'EventSmsAugment',
+  description: 'Adds to the event’s SMS for this send.',
+})
+export class NotifyEventSmsAugment {
+  @ApiProperty({
+    type: NotifyEventSmsRecipients,
+    description: 'Numbers added to the end of the event’s list. Duplicates are sent once.',
+  })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => NotifyEventSmsRecipients)
+  recipients: NotifyEventSmsRecipients
+}
+
+@ApiSchema({
   name: 'EventAugments',
-  description: 'Adds to the event’s settings for this send. Email only.',
+  description: 'Adds to the event’s settings for this send.',
 })
 export class NotifyEventAugments {
   @ApiPropertyOptional({ type: NotifyEventEmailAugment })
@@ -179,6 +276,9 @@ export class NotifyEventAugments {
   @Type(() => NotifyEventEmailAugment)
   email?: NotifyEventEmailAugment
 
-  @NotSupported(SMS_NOT_SUPPORTED)
-  sms?: never
+  @ApiPropertyOptional({ type: NotifyEventSmsAugment })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotifyEventSmsAugment)
+  sms?: NotifyEventSmsAugment
 }

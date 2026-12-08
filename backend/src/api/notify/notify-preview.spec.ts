@@ -565,10 +565,27 @@ describe('Notify preview HTTP pipeline', () => {
       expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ overrides, augments })
     })
 
-    it('rejects an SMS override before resolving the event', async () => {
-      await postEvent({ notificationEventType: 'permit-approved', overrides: { sms: {} } }).expect(
-        400,
-      )
+    it('passes SMS overrides and augments to the resolver as the send would', async () => {
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
+      })
+      const overrides = { sms: {} }
+
+      await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+        overrides,
+      }).expect(200)
+
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ overrides })
+    })
+
+    it('rejects an invalid SMS override before resolving the event', async () => {
+      await postEvent({
+        notificationEventType: 'permit-approved',
+        overrides: { sms: { recipients: { to: ['not-a-number'] } } },
+      }).expect(400)
       expect(resolver.resolveSend).not.toHaveBeenCalled()
     })
 

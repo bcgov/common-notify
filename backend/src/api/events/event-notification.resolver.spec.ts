@@ -17,6 +17,7 @@ import { TemplatesRepository } from '../templates/templates.repository'
 import type { EventSendAdjustments } from '../notify/schemas/notify-event-overrides'
 import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
+import { PhoneNumberService } from '../notify/services/phone-number.service'
 
 describe('EventNotificationResolver', () => {
   const eventRepository = { findOne: vi.fn() } as unknown as Repository<NotifyEvent>
@@ -39,6 +40,7 @@ describe('EventNotificationResolver', () => {
     cstarApiClient,
     templatesRepository,
     featureFlagService,
+    new PhoneNumberService(),
   )
 
   const cstarTenantId = 'external-tenant-id'
@@ -453,6 +455,167 @@ describe('EventNotificationResolver', () => {
         ).rejects.toThrow('email notification is not active')
       })
 
+      describe('turning a channel off with {}', () => {
+        beforeEach(() => {
+          vi.mocked(eventRepository.findOne).mockResolvedValue(
+            eventOf(emailSetting(), smsSetting()),
+          )
+        })
+
+        it('sends only the email when overrides.sms is {}', async () => {
+          smsOn()
+          const result = await send({ overrides: { sms: {} } })
+          expect(result.sms).toBeUndefined()
+          expect(result.email?.recipients.to).toEqual(['to@gov.bc.ca'])
+        })
+
+        it('sends only the SMS when overrides.email is {}', async () => {
+          smsOn()
+          const result = await send({ overrides: { email: {} } })
+          expect(result.email).toBeUndefined()
+          expect(result.sms?.content).toEqual({ templateId: 'sms-template' })
+        })
+
+        it('accepts overrides.sms: {} when the tenant has SMS off', async () => {
+          const result = await send({ overrides: { sms: {} } })
+          expect(result.sms).toBeUndefined()
+          expect(result.email).toBeDefined()
+        })
+
+        it('refuses turning every channel off', async () => {
+          smsOn()
+          await expect(send({ overrides: { email: {}, sms: {} } })).rejects.toThrow(
+            'no channel left to send on',
+          )
+        })
+
+        it.each(['email', 'sms'] as const)(
+          'refuses augmenting the %s it turns off, before looking up the event',
+          async (channel) => {
+            const recipients =
+              channel === 'email' ? { cc: ['a@gov.bc.ca'] } : { to: ['+12505550123'] }
+            await expect(
+              send({ overrides: { [channel]: {} }, augments: { [channel]: { recipients } } }),
+            ).rejects.toThrow(`augments.${channel} adds to`)
+            expect(eventRepository.findOne).not.toHaveBeenCalled()
+          },
+        )
+      })
+
+      describe('SMS overrides and augments', () => {
+        beforeEach(() => {
+          smsOn()
+          vi.mocked(eventRepository.findOne).mockResolvedValue(
+            eventOf(emailSetting(), smsSetting()),
+          )
+          vi.mocked(templatesRepository.findById).mockResolvedValue({
+            channelCode: NotificationChannel.SMS,
+          } as any)
+        })
+
+        it('replaces the SMS numbers, leaving the email alone', async () => {
+          const result = await send({
+            overrides: { sms: { recipients: { to: ['+12505550199'] } } },
+          })
+          expect(result.sms?.recipients.to).toEqual(['+12505550199'])
+          expect(result.email?.recipients.to).toEqual(['to@gov.bc.ca'])
+        })
+
+        it('appends augmented numbers, normalised, sending a repeated phone once', async () => {
+          const result = await send({
+            augments: { sms: { recipients: { to: ['250 555 0123', '(778) 555-0100'] } } },
+          })
+          expect(result.sms?.recipients.to).toEqual([
+            '+12505550123',
+            '+16045550147',
+            '+17785550100',
+          ])
+        })
+
+        it('replaces the content with an inline body and carries the schedule', async () => {
+          const result = await send({
+            overrides: {
+              sms: { content: { body: 'Hi {{name}}' }, delayedSend: '2026-12-10T09:00:00Z' },
+            },
+          })
+          expect(result.sms?.content).toEqual({ body: 'Hi {{name}}' })
+          expect(result.sms?.delayedSend).toBe('2026-12-10T09:00:00Z')
+          expect(templatesRepository.findById).not.toHaveBeenCalled()
+        })
+
+        it('swaps in another SMS template, even when the event has none', async () => {
+          vi.mocked(eventRepository.findOne).mockResolvedValue(
+            eventOf(smsSetting({ templateId: null })),
+          )
+          const result = await send({ overrides: { sms: { content: { templateId: 'other-id' } } } })
+          expect(result.sms?.content).toEqual({ templateId: 'other-id' })
+          expect(templatesRepository.findById).toHaveBeenCalledWith('tenant-id', 'other-id')
+        })
+
+        it('refuses an overriding template that is not an SMS template', async () => {
+          vi.mocked(templatesRepository.findById).mockResolvedValue({
+            channelCode: NotificationChannel.EMAIL,
+          } as any)
+          const result = send({ overrides: { sms: { content: { templateId: 'other-id' } } } })
+          await expect(result).rejects.toBeInstanceOf(BadRequestException)
+          await expect(result).rejects.toMatchObject({
+            response: {
+              message: ['overrides.sms.content.templateId must reference an SMS template'],
+            },
+          })
+        })
+
+        it('refuses SMS adjustments when the tenant has SMS off', async () => {
+          vi.mocked(featureFlagService.getFlagsForTenant).mockResolvedValue({})
+          await expect(
+            send({ augments: { sms: { recipients: { to: ['+12505550199'] } } } }),
+          ).rejects.toBeInstanceOf(ForbiddenException)
+        })
+
+        it('refuses SMS adjustments when the SMS is inactive', async () => {
+          vi.mocked(eventRepository.findOne).mockResolvedValue(
+            eventOf(emailSetting(), smsSetting({ active: false })),
+          )
+          await expect(send({ overrides: { sms: { content: { body: 'Hi' } } } })).rejects.toThrow(
+            'SMS notification is not active',
+          )
+        })
+
+        it('applies the recipient cap after augmenting', async () => {
+          vi.mocked(configurationRepository.findOne).mockResolvedValue({
+            config: { value: 2 },
+          } as any)
+          await expect(
+            send({ augments: { sms: { recipients: { to: ['+12505550199'] } } } }),
+          ).rejects.toThrow('3 recipients, over the limit of 2')
+        })
+
+        it('refuses different schedules for the email and SMS, before looking up the event', async () => {
+          const result = send({
+            overrides: {
+              email: { delayedSend: '2026-12-10T09:00:00Z' },
+              sms: { delayedSend: '2026-12-11T09:00:00Z' },
+            },
+          })
+          await expect(result).rejects.toBeInstanceOf(BadRequestException)
+          await expect(result).rejects.toMatchObject({
+            response: {
+              message: [expect.stringContaining('overrides.sms.delayedSend must match')],
+            },
+          })
+          expect(eventRepository.findOne).not.toHaveBeenCalled()
+        })
+
+        it('accepts the same schedule on both channels', async () => {
+          const delayedSend = '2026-12-10T09:00:00Z'
+          const result = await send({
+            overrides: { email: { delayedSend }, sms: { delayedSend } },
+          })
+          expect(result.email?.delayedSend).toBe(delayedSend)
+          expect(result.sms?.delayedSend).toBe(delayedSend)
+        })
+      })
+
       it("puts each channel's params on its own section, leaving the shared params alone", async () => {
         smsOn()
         vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
@@ -627,11 +790,10 @@ describe('EventNotificationResolver', () => {
         ).rejects.toThrow('no recipients once its overrides and augments are applied')
       })
 
-      it('refuses an empty email override, which would suppress the only channel', async () => {
-        await expect(send({ overrides: { email: {} } })).rejects.toBeInstanceOf(
-          UnprocessableEntityException,
+      it('refuses turning off the email when it is the only channel', async () => {
+        await expect(send({ overrides: { email: {} } })).rejects.toThrow(
+          'no channel left to send on once its overrides are applied',
         )
-        expect(eventRepository.findOne).not.toHaveBeenCalled()
       })
 
       it('builds the same request as before when nothing is adjusted', async () => {

@@ -23,7 +23,39 @@ import type {
   EventEmailOverride,
   EventRecipientLists,
   EventSendAdjustments,
+  EventSmsOverride,
+  EventSmsRecipients,
 } from '../notify/schemas/notify-event-overrides'
+import { PhoneNumberService } from '../notify/services/phone-number.service'
+
+/** `{}`: the README's way of turning a channel off for one send. */
+const isEmptyOverride = (override?: object): boolean =>
+  !!override && Object.values(override).every((value) => value === undefined)
+
+/**
+ * Mistakes in the request itself, checked before anything is looked up: adding to a channel the
+ * same request turns off, and giving the two channels different schedules - the pipeline holds
+ * one send to one schedule.
+ */
+function assertConsistentAdjustments({ overrides, augments }: EventSendAdjustments): void {
+  if (isEmptyOverride(overrides?.email) && augments?.email) {
+    throw new UnprocessableEntityException(
+      'augments.email adds to an email that overrides.email: {} turns off.',
+    )
+  }
+  if (isEmptyOverride(overrides?.sms) && augments?.sms) {
+    throw new UnprocessableEntityException(
+      'augments.sms adds to an SMS that overrides.sms: {} turns off.',
+    )
+  }
+  const emailDelay = overrides?.email?.delayedSend
+  const smsDelay = overrides?.sms?.delayedSend
+  if (emailDelay !== undefined && smsDelay !== undefined && emailDelay !== smsDelay) {
+    throw new BadRequestException([
+      'overrides.sms.delayedSend must match overrides.email.delayedSend: one send has one schedule',
+    ])
+  }
+}
 
 /** A channel section's `params`, only when the caller gave some. */
 const channelParams = (values?: EventChannelValues) =>
@@ -75,6 +107,7 @@ export class EventNotificationResolver {
     private readonly cstarApiClient: CstarApiClient,
     private readonly templatesRepository: TemplatesRepository,
     private readonly featureFlagService: FeatureFlagService,
+    private readonly phoneNumberService: PhoneNumberService,
   ) {}
 
   /** Resolve only within the authenticated tenant; never expose another tenant's event. */
@@ -95,9 +128,9 @@ export class EventNotificationResolver {
   /**
    * Full send: one section per channel the event sends on - every active channel, except SMS when
    * the tenant does not have SMS turned on. Uses the recipients saved to the event, changed by any
-   * `adjustments` the caller supplied (email only). An overridden list replaces the event's list
-   * (its CSTAR groups are not looked up); an augmented list is added to whatever the list then
-   * holds.
+   * `adjustments` the caller supplied. An overridden list replaces the event's list (its CSTAR
+   * groups are not looked up); an augmented list is added to whatever the list then holds. An
+   * override of `{}` turns that channel off for this send.
    */
   async resolveSend(
     tenantId: string,
@@ -106,27 +139,40 @@ export class EventNotificationResolver {
     cstarTenantId: string,
     adjustments: EventSendAdjustments = {},
   ): Promise<NotifySimpleRequest> {
-    const override = adjustments.overrides?.email
-    const augment = adjustments.augments?.email?.recipients
-    if (override && Object.values(override).every((value) => value === undefined)) {
-      throw new UnprocessableEntityException(
-        'overrides.email is empty, which would suppress the email channel, and events have no ' +
-          'other channel to send on.',
-      )
-    }
+    const { overrides, augments } = adjustments
+    const emailOverride = overrides?.email
+    const smsOverride = overrides?.sms
+    const emailAugment = augments?.email?.recipients
+    const smsAugment = augments?.sms?.recipients
+    const skipEmail = isEmptyOverride(emailOverride)
+    const skipSms = isEmptyOverride(smsOverride)
+    assertConsistentAdjustments(adjustments)
+
+    // Adjusting a channel is asking for it to be sent, so one that cannot be is an error rather
+    // than a channel to skip. Turning a channel off is not adjusting it.
+    const emailAdjusted = !skipEmail && !!(emailOverride || emailAugment)
+    const smsAdjusted = !skipSms && !!(smsOverride || smsAugment)
 
     const event = await this.findEvent(tenantId, eventId)
     const emailSetting = this.liveSetting(event, NotificationChannel.EMAIL)
     const smsSetting = this.liveSetting(event, NotificationChannel.SMS)
 
-    // Adjusting the email is asking for it to be sent, so an email that cannot be is an error
-    // rather than a channel to skip.
-    if (override || augment) this.assertEmailActive(emailSetting)
-    const sendEmail = !!emailSetting?.active
-    const sendSms = !!smsSetting?.active && (await this.isSmsEnabled(tenantId))
+    if (emailAdjusted) this.assertChannelActive(emailSetting, 'email')
+    if (smsAdjusted) {
+      if (!(await this.isSmsEnabled(tenantId))) {
+        throw new ForbiddenException('SMS notifications are not enabled for this tenant')
+      }
+      this.assertChannelActive(smsSetting, 'SMS')
+    }
+
+    const sendEmail = !skipEmail && !!emailSetting?.active
+    const sendSms =
+      !skipSms && !!smsSetting?.active && (smsAdjusted || (await this.isSmsEnabled(tenantId)))
     if (!sendEmail && !sendSms) {
       throw new UnprocessableEntityException(
-        'This event has no active channel to send on. Turn on its email or SMS notification.',
+        skipEmail || skipSms
+          ? 'This send has no channel left to send on once its overrides are applied.'
+          : 'This event has no active channel to send on. Turn on its email or SMS notification.',
       )
     }
 
@@ -142,14 +188,17 @@ export class EventNotificationResolver {
             emailSetting!,
             cstarTenantId,
             maxRecipients,
-            override,
-            augment,
+            emailOverride,
+            emailAugment,
           )),
           ...channelParams(adjustments.email),
         },
       }),
       ...(sendSms && {
-        sms: { ...this.resolveSms(smsSetting!, maxRecipients), ...channelParams(adjustments.sms) },
+        sms: {
+          ...(await this.resolveSms(tenantId, smsSetting!, maxRecipients, smsOverride, smsAugment)),
+          ...channelParams(adjustments.sms),
+        },
       }),
     } as NotifySimpleRequest
   }
@@ -167,7 +216,7 @@ export class EventNotificationResolver {
       throw new UnprocessableEntityException('This event has no template to send.')
     }
     if (override?.content?.templateId) {
-      await this.assertEmailTemplate(tenantId, override.content.templateId)
+      await this.assertTemplate(tenantId, override.content.templateId, NotificationChannel.EMAIL)
     }
 
     // A group on more than one list is looked up only for the first, since the dedupe below
@@ -219,29 +268,50 @@ export class EventNotificationResolver {
   }
 
   /**
-   * The SMS section of a full send. SMS numbers are normalised and deduplicated when the event is
-   * saved and SMS has no groups, so the saved To list is sent as it is. It is capped again here
-   * because the cap can have been lowered since the event was saved.
+   * The SMS section of a full send: the event's To list, or the caller's replacement, plus any
+   * augmented numbers. Every number is normalised to E.164 so that the same phone written two
+   * ways is sent one message. Capped again here because the cap can have been lowered since the
+   * event was saved, and augments add to it.
    */
-  private resolveSms(
+  private async resolveSms(
+    tenantId: string,
     setting: EventChannelSetting,
     maxRecipients: number,
-  ): NotifySimpleRequest['sms'] {
-    if (!setting.templateId) {
+    override?: EventSmsOverride,
+    augment?: EventSmsRecipients,
+  ): Promise<NotifySimpleRequest['sms']> {
+    if (!override?.content && !setting.templateId) {
       throw new UnprocessableEntityException('This event’s SMS notification has no template.')
     }
-    const to = (setting.recipients ?? [])
+    if (override?.content?.templateId) {
+      await this.assertTemplate(tenantId, override.content.templateId, NotificationChannel.SMS)
+    }
+
+    const saved = (setting.recipients ?? [])
       .filter((recipient) => !recipient.isDeleted && recipient.kind === EventRecipientKind.TO)
       .map((recipient) => recipient.address)
+    const numbers = [...(override?.recipients?.to ?? saved), ...(augment?.to ?? [])].map(
+      (number) => this.phoneNumberService.normalize(number) ?? number,
+    )
+    const to = [...new Set(numbers)]
+
     if (to.length === 0) {
-      throw new UnprocessableEntityException('This event’s SMS notification has no recipients.')
+      throw new UnprocessableEntityException(
+        override?.recipients || augment
+          ? 'This send has no SMS recipients once its overrides and augments are applied.'
+          : 'This event’s SMS notification has no recipients.',
+      )
     }
     if (to.length > maxRecipients) {
       throw new UnprocessableEntityException(
         `This event’s SMS notification has ${to.length} recipients, over the limit of ${maxRecipients}.`,
       )
     }
-    return { recipients: { to }, content: { templateId: setting.templateId } }
+    return {
+      recipients: { to },
+      content: override?.content ?? { templateId: setting.templateId as string },
+      ...(override?.delayedSend !== undefined && { delayedSend: override.delayedSend }),
+    } as NotifySimpleRequest['sms']
   }
 
   /**
@@ -319,7 +389,7 @@ export class EventNotificationResolver {
   ): Promise<EventChannelSetting> {
     const event = await this.findEvent(tenantId, eventId)
     const setting = this.liveSetting(event, NotificationChannel.EMAIL)
-    this.assertEmailActive(setting)
+    this.assertChannelActive(setting, 'email')
 
     if (!setting.templateId) {
       throw new UnprocessableEntityException('This event has no template to send.')
@@ -351,17 +421,18 @@ export class EventNotificationResolver {
     )
   }
 
-  private assertEmailActive(
+  private assertChannelActive(
     setting: EventChannelSetting | undefined,
+    label: 'email' | 'SMS',
   ): asserts setting is EventChannelSetting {
     if (!setting) {
       throw new UnprocessableEntityException(
-        'This event has no email notification settings to send with.',
+        `This event has no ${label} notification settings to send with.`,
       )
     }
 
     if (!setting.active) {
-      throw new UnprocessableEntityException('This event’s email notification is not active.')
+      throw new UnprocessableEntityException(`This event’s ${label} notification is not active.`)
     }
   }
 
@@ -370,13 +441,18 @@ export class EventNotificationResolver {
     return flags[FeatureFlagCode.SMS_NOTIFICATIONS] ?? false
   }
 
-  /** A template a caller swaps in must be one of the tenant's own email templates. */
-  private async assertEmailTemplate(tenantId: string, templateId: string): Promise<void> {
+  /** A template a caller swaps in must be one of the tenant's own templates for that channel. */
+  private async assertTemplate(
+    tenantId: string,
+    templateId: string,
+    channel: NotificationChannel.EMAIL | NotificationChannel.SMS,
+  ): Promise<void> {
     const template = await this.templatesRepository.findById(tenantId, templateId)
     if (!template) throw new NotFoundException(`Template ${templateId} not found`)
-    if (template.channelCode !== NotificationChannel.EMAIL) {
+    if (template.channelCode !== channel) {
+      const field = channel === NotificationChannel.EMAIL ? 'email' : 'sms'
       throw new BadRequestException([
-        'overrides.email.content.templateId must reference an EMAIL template',
+        `overrides.${field}.content.templateId must reference an ${channel} template`,
       ])
     }
   }
