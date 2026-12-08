@@ -64,7 +64,7 @@ const NOT_FOUND_RESPONSE = { status: 404, description: 'No such event for this t
  *
  * Gated by a feature flag for now.
  */
-@ApiExcludeController()
+// @ApiExcludeController()
 @ApiTags('Events')
 @ApiSecurity('api-key')
 @Controller('events')
