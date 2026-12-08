@@ -3,6 +3,9 @@ import { Test } from '@nestjs/testing'
 import type { INestApplication, CanActivate, ExecutionContext } from '@nestjs/common'
 import { VersioningType } from '@nestjs/common'
 import request from 'supertest'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { NEVER } from 'rxjs'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NotificationFrontendController } from './notification-frontend.controller'
 import { NotificationService } from './notification.service'
@@ -29,9 +32,11 @@ const mockAuthGuard: CanActivate = {
 
 const mockNotificationService = {
   findAll: vi.fn(),
+  findOneFrontend: vi.fn(),
 }
 
 const mockNotificationRequestDetailService = {
+  findByRequestIdFrontend: vi.fn(),
   findAllByTenantId: vi.fn(),
   findByRequestId: vi.fn(),
 }
@@ -83,6 +88,79 @@ describe('NotificationFrontendController', () => {
   it('should be defined', () => {
     const controller = app.get(NotificationFrontendController)
     expect(controller).toBeDefined()
+  })
+
+  it('summarizes request errors without modifying the stored service result', async () => {
+    const raw = { id: 'req-1', errorReason: '{"status":503,"message":"internal details"}' }
+    mockNotificationService.findAll.mockResolvedValue({ data: [raw], count: 1 })
+    mockNotificationService.findOneFrontend.mockResolvedValue(raw)
+
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/frontend/notification_request')
+      .expect(200)
+    const detail = await request(app.getHttpServer())
+      .get('/api/v1/frontend/notification_request/req-1')
+      .expect(200)
+
+    const summary = 'A service we depend on was unavailable at this time.'
+    expect(list.body.data[0].errorReason).toBe(summary)
+    expect(detail.body.errorReason).toBe(summary)
+    expect(raw.errorReason).toBe('{"status":503,"message":"internal details"}')
+  })
+
+  it('summarizes delivery errors while preserving pagination and other delivery fields', async () => {
+    const raw = { id: 'delivery-1', status: 'failed', errorMessage: '{"private":"details"}' }
+    mockNotificationRequestDetailService.findByRequestIdFrontend.mockResolvedValue({
+      data: [raw],
+      count: 1,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    })
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/frontend/notification_request/request_details/req-1')
+      .expect(200)
+    expect(response.body).toEqual({
+      data: [
+        {
+          ...raw,
+          errorMessage: 'The notification could not be sent because an unexpected error occurred.',
+        },
+      ],
+      count: 1,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    })
+    expect(raw.errorMessage).toBe('{"private":"details"}')
+  })
+
+  describe('GET /api/v1/frontend/notification_request/events', () => {
+    it('ends open streams on shutdown so the HTTP server can close', async () => {
+      mockNotificationPubSubService.getObservable.mockReturnValue(NEVER)
+      await app.listen(0)
+      const { port } = app.getHttpServer().address() as AddressInfo
+      const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+        // No pooled agent: a kept-alive socket would leave close() waiting on Node's keep-alive
+        // timeout (5s) after the stream ends, which is not what this test is about.
+        http
+          .get(
+            `http://127.0.0.1:${port}/api/v1/frontend/notification_request/events`,
+            { agent: false },
+            resolve,
+          )
+          .on('error', reject)
+      })
+      expect(res.headers['content-type']).toContain('text/event-stream')
+      const closed = new Promise<void>((resolve) => res.on('close', resolve))
+      res.resume()
+
+      // Without the stream ending, close() waits on the open response and the test times out.
+      await app.close()
+      await closed
+      // Ended by the server, not cut off: the client sees a clean close and reconnects.
+      expect(res.complete).toBe(true)
+    })
   })
 
   describe('GET /api/v1/frontend/notification_request', () => {

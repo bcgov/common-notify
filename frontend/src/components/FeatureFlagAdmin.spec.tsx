@@ -6,6 +6,9 @@ import { createFeatureFlag, updateFeatureFlag } from '@/redux/slices/featureFlag
 import type * as FeatureFlagsModule from '@/redux/slices/featureFlags.slice'
 import { getFeatureFlagHistory } from '@/api/featureFlags.api'
 import type { FeatureFlagHistoryEntry } from '@/interfaces/feature-flag.interface'
+import adminApi from '@/api/admin.api'
+
+vi.mock('@/api/admin.api', () => ({ default: { getTenantOptions: vi.fn() } }))
 
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
@@ -32,7 +35,8 @@ const flag = {
   id: 'flag',
   code: 'sms',
   enabled: true,
-  tenantId: null,
+  tenantId: null as string | null,
+  tenant: undefined as { id: string; name: string } | undefined,
   createdAt: '2026-01-01',
   flagCode: { code: 'sms', displayName: 'SMS notifications' },
 }
@@ -50,6 +54,7 @@ async function openCreate() {
 describe('FeatureFlagAdmin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([{ id: 'tenant', name: 'Test tenant' }])
     mocks.save.mockResolvedValue(undefined)
     mocks.dispatch.mockReturnValue({ unwrap: () => mocks.save() })
   })
@@ -78,7 +83,14 @@ describe('FeatureFlagAdmin', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
   it('enables a tenant override once confirmed, naming the tenant', async () => {
-    setup([{ ...flag, enabled: false, tenantId: 'tenant' }])
+    setup([
+      {
+        ...flag,
+        enabled: false,
+        tenantId: 'tenant',
+        tenant: { id: 'tenant', name: 'Test tenant' },
+      },
+    ])
     await userEvent.click(screen.getByRole('checkbox', { name: 'Enable feature flag' }))
     expect(screen.getByRole('dialog', { name: 'Enable SMS notifications?' })).toHaveTextContent(
       'This turns SMS notifications on for Test tenant, effective immediately.',
@@ -221,10 +233,101 @@ describe('FeatureFlagAdmin', () => {
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
     })
   })
+  it('loads the directory only when opened and filters locally without a result cap', async () => {
+    const tenants = Array.from({ length: 100 }, (_, index) => ({
+      id: String(index),
+      name: 'Tenant ' + String(index).padStart(3, '0'),
+    })).reverse()
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue(tenants)
+    setup()
+    expect(adminApi.getTenantOptions).not.toHaveBeenCalled()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.click(input)
+    await screen.findByRole('option', { name: 'Tenant 000' })
+    expect(screen.getAllByRole('option')).toHaveLength(100)
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Tenant 000')
+    expect(screen.getAllByRole('option')[99]).toHaveTextContent('Tenant 099')
+    await userEvent.type(input, 'TENANT 099')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option', { name: 'Tenant 099' })).toBeInTheDocument()
+    await userEvent.clear(input)
+    expect(screen.getAllByRole('option')).toHaveLength(100)
+    expect(adminApi.getTenantOptions).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports directory loading failures', async () => {
+    vi.mocked(adminApi.getTenantOptions).mockRejectedValue(new Error('Unavailable'))
+    setup()
+    await openCreate()
+    await userEvent.click(screen.getByRole('combobox', { name: /Tenants/ }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not load tenants.')
+  })
+
+  it('supports keyboard selection and replacing the selected tenant', async () => {
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([
+      { id: 'tenant', name: 'Test tenant' },
+      { id: 'other', name: 'Other tenant' },
+    ])
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'Test')
+    await screen.findByRole('option', { name: 'Test tenant' })
+    await userEvent.keyboard('{Escape}')
+    expect(input).toHaveValue('Test')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(input).toHaveValue('Test tenant')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Other')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(input).toHaveValue('Other tenant')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(createFeatureFlag).toHaveBeenCalledWith({
+      code: 'sms',
+      enabled: true,
+      tenantId: 'other',
+      tenant: { id: 'other', name: 'Other tenant' },
+    })
+  })
+
+  it('requires a matching tenant or an explicit return to global scope', async () => {
+    vi.mocked(adminApi.getTenantOptions).mockResolvedValue([])
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'missing')
+    await screen.findAllByText('No tenants found.')
+    await userEvent.tab()
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(createFeatureFlag).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Global (All Tenants)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() =>
+      expect(createFeatureFlag).toHaveBeenCalledWith({
+        code: 'sms',
+        enabled: true,
+        tenantId: undefined,
+      }),
+    )
+  })
+
+  it('does not reload the directory after selecting a tenant', async () => {
+    setup()
+    await openCreate()
+    const input = screen.getByRole('combobox', { name: /Tenants/ })
+    await userEvent.type(input, 'Test')
+    await userEvent.click(await screen.findByRole('option', { name: 'Test tenant' }))
+    const requestCount = vi.mocked(adminApi.getTenantOptions).mock.calls.length
+    expect(input).toHaveValue('Test tenant')
+    expect(adminApi.getTenantOptions).toHaveBeenCalledTimes(requestCount)
+  })
+
   it('creates a tenant override', async () => {
     setup()
     await openCreate()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Tenants/ }), 'tenant')
+    await userEvent.type(screen.getByRole('combobox', { name: /Tenants/ }), 'Test')
+    await userEvent.click(await screen.findByRole('option', { name: 'Test tenant' }))
     await userEvent.click(screen.getByLabelText('Enable this flag'))
     await userEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() =>
@@ -235,6 +338,7 @@ describe('FeatureFlagAdmin', () => {
       code: 'sms',
       enabled: false,
       tenantId: 'tenant',
+      tenant: { id: 'tenant', name: 'Test tenant' },
     })
   })
   it.each(['already exists', new Error('Unavailable'), {}])(

@@ -26,8 +26,8 @@ global:
     databaseUser: ~
     redisHost: ~ # Redis host, should be set to common-notify-redis-master. Defaults to <release-name>-redis-master if not set
     redisSecret: ~ # Redis secret name, should be set to common-notify-redis. Defaults to <release-name>-redis if not set
-    redisSentinels: ~ # Comma-separated host:port list. When set, the backend discovers the master through Sentinel and follows a promotion; redisHost is then unused. Leave null for a direct connection to redisHost.
-    redisMasterName: ~ # Sentinel master group name. Must match the redis chart's sentinel.masterSet. Defaults to mymaster.
+    redisSentinels: common-notify-redis:26379 # Comma-separated host:port list. When set, the backend discovers the master through Sentinel and follows a promotion; redisHost is then unused. Leave null for a direct connection to redisHost.
+    redisMasterName: mymaster # Sentinel master group name. Must match the redis chart's sentinel.masterSet. Defaults to mymaster.
   #-- domain of the application, it is required, apps.silver.devops.gov.bc.ca for silver cluster and apps.devops.gov.bc.ca for gold cluster
   domain: 'apps.silver.devops.gov.bc.ca' # it is apps.gold.devops.gov.bc.ca for gold cluster
   databaseAlias: ~ # set using github action workflow during helm deploy.
@@ -48,8 +48,13 @@ backend:
   #-- hosts every PR environment under one quota; TEST and PROD raise it in merge.yml.
   memoryRequest: 200Mi
   #-- seconds a stopping pod gets to finish in-flight queue jobs before it is killed. With
-  #-- Recreate, a deploy waits this long only while a pod is mid-batch; idle pods exit at once.
+  #-- Recreate, a deploy waits this long only while a pod is mid-batch; idle pods exit once
+  #-- preStopSleepSeconds is up.
   terminationGracePeriodSeconds: 120
+  #-- seconds a stopping pod keeps serving before it is sent SIGTERM, so the gateway drops it
+  #-- from its endpoints before the process starts closing connections. Comes out of
+  #-- terminationGracePeriodSeconds, so QUEUE_SHUTDOWN_DRAIN_MS subtracts it. 0 omits the hook.
+  preStopSleepSeconds: 10
   #-- the number of replicas when autoscaling is disabled
   replicaCount: 1
   #-- autoscaling for the component. it is optional and is an object.
@@ -108,6 +113,12 @@ backend:
     #-- `name: <plate>` and carries the environment in a separate label, so this one
     #-- value matches the dev, test and prod data planes.
     apiGatewayLicensePlate: 264e6f
+    #-- namespace labels of the Prometheus that scrapes /api/metrics. It runs in this license
+    #-- plate's tools namespace, which the `monitoring` policy-group does NOT cover — that group
+    #-- is OpenShift's own cluster monitoring. Empty disables the rule.
+    metricsScrapeNamespaceSelector:
+      name: f6bc3f
+      environment: tools
   #-- which transport each channel sends through. The credentials for the selected adapter must
   #-- exist (app-api-secrets, or backend.awsSms.credentialsSecret for aws), or it does not send.
   delivery:
@@ -151,6 +162,10 @@ backend:
     port: 3310
     #-- connection timeout in milliseconds
     timeout: 30000
+    #-- how many times a day freshclam looks for new definitions. The pod used to
+    #-- download them once at startup and never again (CCP-6249). 4 is ClamAV's
+    #-- documented courtesy ceiling for database.clamav.net; 1-50 is the valid range.
+    freshclamChecksPerDay: 4
     #-- fail closed when ClamAV is disabled or unavailable. false here covers
     #-- DEV and PR environments, which share one single-replica instance:
     #-- fail-closed there would block PR sends whenever it restarts. TEST and
