@@ -104,12 +104,17 @@ export function createQueue<T = unknown>(
   return queue
 }
 
-/** Create a BullMQ worker for a queue, with the same error-logging guarantee. */
+/**
+ * Create a BullMQ worker for a queue, with the same error-logging guarantee. A positive
+ * `jobsPerSecond` caps how fast the queue starts jobs; BullMQ keeps that count in Redis, so the
+ * cap holds across every pod rather than per pod.
+ */
 export function createWorker<T>(
   name: QueueName,
   processor: (job: Job<T>) => Promise<unknown>,
   redisConfig: RedisConfig,
   concurrency: number,
+  jobsPerSecond = 0,
 ): Worker<T> {
   const worker = new Worker<T>(name, processor, {
     prefix: QUEUE_KEY_PREFIX,
@@ -118,6 +123,7 @@ export function createWorker<T>(
     maxStalledCount: QUEUE_MAX_STALLED_COUNT,
     metrics: { maxDataPoints: QUEUE_METRICS_MAX_DATA_POINTS },
     settings: { backoffStrategy },
+    ...(jobsPerSecond > 0 && { limiter: { max: jobsPerSecond, duration: 1000 } }),
   })
   attachRedisErrorLogging(worker, `Worker[${name}]`)
   return worker

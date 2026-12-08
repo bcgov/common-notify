@@ -48,10 +48,19 @@ export function isNotSentNetworkError(error: unknown): boolean {
 }
 
 /**
+ * An AWS SDK throttling error. AWS sends most of these as a 400 client fault (SMS's
+ * ThrottlingException, "Rate Exceeded"), so only this flag, not the status, marks them.
+ */
+function isAwsThrottlingError(error: unknown): boolean {
+  const { $retryable } = (error ?? {}) as { $retryable?: { throttling?: unknown } }
+  return $retryable?.throttling === true
+}
+
+/**
  * An SDK error from a provider, as a TransientDeliveryError when it means the provider took
  * nothing: an HTTP status of 408, 429 or 5xx (`statusCode` on Azure's RestError, `status` on
- * Twilio's RestException, `$metadata.httpStatusCode` on an AWS ServiceException), or a network
- * error before the request was sent. Null otherwise.
+ * Twilio's RestException, `$metadata.httpStatusCode` on an AWS ServiceException), an AWS
+ * throttling error, or a network error before the request was sent. Null otherwise.
  */
 export function transientFromProviderError(
   error: unknown,
@@ -71,6 +80,9 @@ export function transientFromProviderError(
   const text = typeof message === 'string' ? message : describeError(error)
   if (typeof httpStatus === 'number' && isTransientHttpStatus(httpStatus)) {
     return new TransientDeliveryError(`${label}: upstream ${httpStatus} - ${text}`, 502)
+  }
+  if (isAwsThrottlingError(error)) {
+    return new TransientDeliveryError(`${label}: throttled - ${text}`, 429)
   }
   if (isNotSentNetworkError(error)) {
     return new TransientDeliveryError(`${label} unreachable: ${text}`)

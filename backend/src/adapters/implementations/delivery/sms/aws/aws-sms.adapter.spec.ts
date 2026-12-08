@@ -190,6 +190,21 @@ describe('AwsSmsTransport', () => {
       )
     })
 
+    it('treats an AWS throttling error, which AWS sends as a 400, as transient', async () => {
+      // The shape of the SDK's ThrottlingException ("Rate Exceeded").
+      mockClientSend.mockRejectedValue(
+        Object.assign(awsError('Rate Exceeded', 400), {
+          name: 'ThrottlingException',
+          $retryable: { throttling: true },
+        }),
+      )
+      const transport = await createModule(configured)
+
+      await expect(transport.send({ to: '+15559876543', body: 'Hi' })).rejects.toBeInstanceOf(
+        TransientDeliveryError,
+      )
+    })
+
     it('treats AWS being unreachable as transient', async () => {
       mockClientSend.mockRejectedValue(
         Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),

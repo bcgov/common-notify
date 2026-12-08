@@ -178,4 +178,20 @@ describe('createWorker', () => {
       expect.objectContaining({ settings: { backoffStrategy } }),
     )
   })
+
+  it('caps jobs started per second when given a rate', () => {
+    createWorker(QueueName.SMS_DELIVERY, processor, { host: 'localhost', port: 6379, db: 0 }, 2, 5)
+
+    expect(workerConstructor).toHaveBeenCalledWith(
+      QueueName.SMS_DELIVERY,
+      processor,
+      expect.objectContaining({ limiter: { max: 5, duration: 1000 } }),
+    )
+  })
+
+  it('sets no limiter without a rate', () => {
+    createWorker(QueueName.SMS_DELIVERY, processor, { host: 'localhost', port: 6379, db: 0 }, 2)
+
+    expect(workerConstructor.mock.calls[0][2]).not.toHaveProperty('limiter')
+  })
 })

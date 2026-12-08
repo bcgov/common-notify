@@ -216,7 +216,10 @@ describe('QueueModule', () => {
       const processors = [
         mockProcessor(QueueName.INGESTION, 'ingestionWorkerConcurrency', 1),
         mockProcessor(QueueName.EMAIL_DELIVERY, 'emailDeliveryWorkerConcurrency', 2),
-        mockProcessor(QueueName.SMS_DELIVERY, 'smsDeliveryWorkerConcurrency', 2),
+        {
+          ...mockProcessor(QueueName.SMS_DELIVERY, 'smsDeliveryWorkerConcurrency', 2),
+          rateLimit: { configKey: 'smsDeliveryJobsPerSecond' },
+        },
         mockProcessor(QueueName.WEBHOOK_DELIVERY, 'webhookDeliveryWorkerConcurrency', 2),
       ]
       const module = new QueueModule(
@@ -224,7 +227,11 @@ describe('QueueModule', () => {
         queues[1],
         queues[2],
         queues[3],
-        config({ redis, 'queue.emailDeliveryWorkerConcurrency': 20 }),
+        config({
+          redis,
+          'queue.emailDeliveryWorkerConcurrency': 20,
+          'queue.smsDeliveryJobsPerSecond': 3,
+        }),
         ...(processors as never[]),
       )
 
@@ -237,6 +244,8 @@ describe('QueueModule', () => {
         [QueueName.SMS_DELIVERY, 2],
         [QueueName.WEBHOOK_DELIVERY, 2],
       ])
+      // Only a processor that names a rate limit gets one.
+      expect(created.map(([, , , , jobsPerSecond]) => jobsPerSecond)).toEqual([0, 0, 3, 0])
 
       // The worker runs the processor's own handler, and so are the lifecycle listeners.
       const job = { id: 'job-1' } as Job

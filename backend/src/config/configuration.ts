@@ -251,6 +251,12 @@ export default function configuration() {
         process.env.SMS_DELIVERY_WORKER_CONCURRENCY || '2',
         10,
       ),
+      // SMS jobs started per second across all pods; 0 is no limit. A job can hold several
+      // recipients, so set it below the sending number's AWS messages-per-second quota.
+      smsDeliveryJobsPerSecond: Number.parseInt(
+        process.env.SMS_DELIVERY_JOBS_PER_SECOND || '0',
+        10,
+      ),
       jobRetries: Number.parseInt(process.env.JOB_RETRIES || '3', 10),
       jobBackoffDelay: Number.parseInt(process.env.JOB_BACKOFF_DELAY || '2000', 10),
       // BullMQ job priority per send priority; lower is processed first. See job-priority.ts.
