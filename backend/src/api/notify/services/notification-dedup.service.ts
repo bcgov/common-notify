@@ -129,6 +129,9 @@ export class NotificationDedupService implements OnModuleInit, OnModuleDestroy {
         port: redisConfig?.port ?? 6379,
         password: redisConfig?.password,
         db: redisConfig?.db ?? 0,
+        sentinels: redisConfig?.sentinels,
+        masterName: redisConfig?.masterName,
+        sentinelPassword: redisConfig?.sentinelPassword,
       },
       NotificationDedupService.name,
       {

@@ -53,6 +53,7 @@ vi.mock('@mui/icons-material/KeyboardArrowUp', () => ({ default: () => <span>▲
 vi.mock('@mui/icons-material/UnfoldMore', () => ({ default: () => <span>⇅</span> }))
 
 const event = (overrides: Partial<EventResponse> = {}): EventResponse => ({
+  eventShortName: 'permit-renewal',
   id: 'event-1',
   name: 'Permit renewal',
   description: 'Sent when a permit is about to expire',
