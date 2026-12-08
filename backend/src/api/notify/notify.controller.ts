@@ -795,6 +795,14 @@ export class NotifyEventController {
           },
         },
       },
+      overrideTo: {
+        summary: 'Override the recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { recipients: { to: ['applicant@example.com'] } } },
+        },
+      },
       augmentCc: {
         summary: 'Copy an extra recipient',
         value: {
@@ -803,31 +811,44 @@ export class NotifyEventController {
           augments: { email: { recipients: { cc: ['caseworker@gov.bc.ca'] } } },
         },
       },
-      skipSms: {
-        summary: 'Send the email only, not the SMS',
-        value: {
-          notificationEventType: 'permit-approved',
-          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
-          overrides: { sms: {} },
-        },
-      },
-      adjustSms: {
-        summary: 'Change the SMS text and text an extra number',
+      inlineContent: {
+        summary: 'Send different wording, without a stored template',
         value: {
           notificationEventType: 'permit-approved',
           params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
           overrides: {
-            sms: { content: { body: 'Hi {{firstName}}, permit {{permitNumber}} is approved.' } },
+            email: {
+              content: {
+                subject: 'Permit {{permitNumber}} is ready',
+                body: 'Hi {{firstName}},\n\nPermit {{permitNumber}} is ready for collection.',
+              },
+            },
           },
-          augments: { sms: { recipients: { to: ['+12505550123'] } } },
+        },
+      },
+      delayedSend: {
+        summary: 'Schedule for later delivery',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { delayedSend: '2027-06-01T16:00:00Z' } },
+        },
+      },
+      overrideAndAugmentTo: {
+        summary: 'Override the recipient and augment another recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { recipients: { to: ['applicant@example.com'] } } },
+          augments: { email: { recipients: { to: ['caseworker@gov.bc.ca'] } } },
         },
       },
       channelParams: {
-        summary: 'Give one channel its own values',
+        summary: 'Give the email its own values',
         value: {
           notificationEventType: 'permit-approved',
-          params: { firstName: 'Alice', greeting: 'Hi' },
-          email: { params: { greeting: 'Dear' } },
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          email: { params: { firstName: 'Dr. Alice' } },
         },
       },
     },
@@ -845,6 +866,10 @@ export class NotifyEventController {
     name: 'preview',
     required: false,
     type: Boolean,
+    // TEMP: prefills "Try it out" with preview=true for stepping through the examples.
+    // Remove before merging.
+    schema: { type: 'boolean', default: true },
+    example: true,
     description:
       'set to true to enable a preview of what would be sent, including template rendering, parameter substitution and recipients. No messages are sent.',
   })
