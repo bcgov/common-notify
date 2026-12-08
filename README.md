@@ -699,9 +699,7 @@ POST to /api/v1/notifysimple/email
 >   "overrides": {
 >     "email": {
 >       "content": {
->         "template": {
->           "templateId": "<guid>"
->         }
+>         "templateId": "<guid>"
 >       }
 >     },
 >     "sms": {}
@@ -733,9 +731,7 @@ POST to /api/v1/notifysimple/email
 >   "overrides": {
 >     "email": {
 >       "content": {
->         "template": {
->           "templateId": "<guid>"
->         }
+>         "templateId": "<guid>"
 >       }
 >     },
 >     "sms": {}
