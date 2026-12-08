@@ -172,15 +172,24 @@ groups:
           summary: "Pod not ready: {{ $labels.namespace }}/{{ $labels.pod }}"
           description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} has been not Ready (failing its readiness probe, or stuck starting) for over 10 minutes."
 
-      # A failed POD is not a failed backup: the Job controller retries and the
-      # dead pod then lingers for hours until GC, so pod-phase alerting paged the
-      # team for backups that succeeded. Key off the Job instead (CCP-6559).
+      # Keyed off the Job, not the pod: a failed pod the Job controller then
+      # retried successfully lingers until the Job is pruned and is not a failed
+      # backup. kube_job_* is unavailable here (KSM has no batch/jobs collector),
+      # hence the kube_pod_owner join. A Job fires when it has a failed pod
+      # created in the last 24h, no pod that succeeded in the last 24h, and no
+      # attempt in flight.
+      #
+      # Trap: completed pods are swept in bulk while Failed pods and the Job
+      # remain, so "no Succeeded pod right now" is not "never succeeded". The
+      # Succeeded side looks back over the same 24h as the failed-pod age cap,
+      # which always covers a sibling that succeeded after the failure.
       - uid: cn-backup-job-failed
         title: BackupJobFailed
         condition: C
         noDataState: OK
         execErrState: OK
-        # Well clear of the observed retry gap (~1m), so a job that recovers is silent.
+        # Each new attempt resets this, so it only has to outlast one back-off
+        # wait between retries (at most 320s at backoffLimit 6).
         for: 10m
         data:
           - refId: A
@@ -188,23 +197,41 @@ groups:
             datasourceUid: prometheus
             model:
               editorMode: code
+              # max by on the owner side keeps the join one-to-one if KSM ever
+              # exposes a pod twice (e.g. mid-rollout); a many-to-many error would
+              # be swallowed by execErrState: OK.
               expr: |
                 count by (namespace, owner_name) (
-                  (kube_pod_status_phase{
-                    namespace=~"f6bc3f-(test|prod)",
-                    phase="Failed"
-                  } == 1)
+                  (
+                    (kube_pod_status_phase{
+                      namespace=~"f6bc3f-(test|prod)",
+                      phase="Failed"
+                    } == 1)
+                    and on (namespace, pod)
+                    (time() - kube_pod_created{namespace=~"f6bc3f-(test|prod)"} < 86400)
+                  )
                   * on (namespace, pod) group_left(owner_name)
-                    kube_pod_owner{owner_kind="Job"}
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
+                )
+                unless on (namespace, owner_name)
+                count by (namespace, owner_name) (
+                  (max_over_time(kube_pod_status_phase{
+                    namespace=~"f6bc3f-(test|prod)",
+                    phase="Succeeded"
+                  }[24h]) == 1)
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (
+                      max_over_time(kube_pod_owner{namespace=~"f6bc3f-(test|prod)", owner_kind="Job"}[24h])
+                    )
                 )
                 unless on (namespace, owner_name)
                 count by (namespace, owner_name) (
                   (kube_pod_status_phase{
                     namespace=~"f6bc3f-(test|prod)",
-                    phase="Succeeded"
+                    phase=~"Running|Pending"
                   } == 1)
                   * on (namespace, pod) group_left(owner_name)
-                    kube_pod_owner{owner_kind="Job"}
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
                 )
               instant: true
               refId: A
@@ -223,7 +250,7 @@ groups:
         annotations:
           short: "{{ $labels.namespace }}/{{ $labels.owner_name }} backup job failed"
           summary: "Backup job failed: {{ $labels.namespace }}/{{ $labels.owner_name }}"
-          description: "Job {{ $labels.owner_name }} in {{ $labels.namespace }} has a failed pod and no succeeded pod, so the Job itself did not complete. Check the pod logs; for a Crunchy pgBackRest job confirm `pgbackrest info` is missing the backup for this schedule."
+          description: "Job {{ $labels.owner_name }} in {{ $labels.namespace }} has a pod that failed in the last 24h, no pod that succeeded in the last 24h and no retry in progress, so the Job did not complete. Stops firing 24h after the failure even if unfixed. Check the pod logs; for a Crunchy pgBackRest job, check `pgbackrest info` for this schedule's backup."
 
       - uid: cn-deployment-replicas
         title: DeploymentReplicasMismatch
