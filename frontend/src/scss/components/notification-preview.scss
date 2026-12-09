@@ -222,12 +222,15 @@ $preview-gutter: $spacing-xl * 1.5;
   border-radius: 4px;
   background: $light-bg;
 
+  // A fixed width for every list input, shrinking only when the pane is narrower.
   .notification-preview__field-text {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    width: 248px;
+    max-width: 100%;
     min-width: 0;
   }
 
-  // Fill the row. A bare <input> keeps a default width of about 20 characters, wider than the
+  // Fill the field. A bare <input> keeps a default width of about 20 characters, wider than the
   // field here, so without these its white box spills past the field's border.
   .bcds-react-aria-TextField {
     width: 100%;
@@ -272,6 +275,8 @@ $preview-gutter: $spacing-xl * 1.5;
 
 .notification-preview__list-delete {
   flex: 0 0 auto;
+  // Kept at the row's right edge, now that the input no longer fills the row.
+  margin-left: auto;
 
   .bcds-react-aria-Button.small {
     padding-left: 12px;
