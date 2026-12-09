@@ -17,7 +17,7 @@ import { completeTutorialSteps } from '@/api/tutorial.api'
 import '@/scss/components/get-started.scss'
 
 // Notify's technical documentation on the BC Gov developer portal
-const TECH_DOCS_URL = 'https://developer.gov.bc.ca/docs/default/component/notify/'
+const TECH_DOCS_URL = 'https://developer.gov.bc.ca/docs/default/component/notify/README_REPO/'
 // The Notify-howto channel in Microsoft Teams
 const SUPPORT_CHANNEL_URL =
   'https://teams.microsoft.com/l/channel/19%3Ac04a6ff6332749559905a5e12e9d28f6%40thread.tacv2/Notify-howto?groupId=a80418da-c27b-406e-89ab-7695b61924d8&tenantId=6fdb5200-3d0d-4a8a-b036-d3685e359adc'
