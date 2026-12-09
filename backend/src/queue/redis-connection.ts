@@ -133,6 +133,37 @@ export function createQueueEvents(name: QueueName, redisConfig: RedisConfig): Qu
   return events
 }
 
+/**
+ * A Redis client for the send path. With no offline queue and a short timeout, a Redis outage
+ * fails each command in milliseconds, so the caller can fall back to sending without Redis.
+ * Not lazy: call waitForRedisReady at startup.
+ */
+export function createSendPathRedisClient(redisConfig: RedisConfig, context: string): Redis {
+  return createRedisClient(redisConfig, context, {
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+    commandTimeout: 250,
+  })
+}
+
+/**
+ * Hold startup until a send-path client connects: with no offline queue a command sent
+ * mid-handshake is rejected. Never fatal: after `timeoutMs` the caller starts without it.
+ */
+export async function waitForRedisReady(
+  redis: Redis | null | undefined,
+  timeoutMs: number,
+): Promise<void> {
+  if (!redis || redis.status === 'ready') return
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    redis.once('ready', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 /** Create a plain Redis client with the same error-logging guarantee. */
 export function createRedisClient(
   redisConfig: RedisConfig,
