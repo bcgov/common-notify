@@ -9,6 +9,7 @@ import { get, patch, generateApiParameters } from '@/common/api'
 const BASE_URL = '/api/v1/frontend/tutorial'
 
 export interface TenantTutorial {
+  getStartedVisited: boolean
   tenantSettingsVisited: boolean
   templateCreated: boolean
   eventCreated: boolean

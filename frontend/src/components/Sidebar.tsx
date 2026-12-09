@@ -13,6 +13,7 @@ import { SsoRole } from '@/enum/sso-role.enum'
 
 // Icons
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
+import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined'
 import SpaceDashboardOutlinedIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
@@ -35,6 +36,11 @@ const navItems = [
     label: 'Home',
     to: '/',
     icon: <HomeOutlinedIcon />,
+  },
+  {
+    label: 'Get Started',
+    to: '/get-started',
+    icon: <WorkspacesOutlinedIcon />,
   },
   {
     label: 'Dashboard',
@@ -157,6 +163,7 @@ const Sidebar: FC = () => {
           // visibility on it means a rename silently hides the link.
           const shouldShow =
             (item.to === '/' && hasTenantRole) ||
+            (item.to === '/get-started' && hasTenantRole) ||
             (item.to === '/dashboard' && canDashboard) ||
             (item.to === '/events' && hasTenantRole && eventsEnabled) ||
             (item.to === '/templates' && hasTenantRole) ||

@@ -157,6 +157,21 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument()
   })
 
+  it('shows the Get Started link for users with a CSTAR role', () => {
+    renderSidebar(null, ['NOTIFY_VIEWER'])
+
+    expect(screen.getByRole('link', { name: /get started/i })).toHaveAttribute(
+      'href',
+      '/get-started',
+    )
+  })
+
+  it('hides the Get Started link for users with no CSTAR role', () => {
+    renderSidebar()
+
+    expect(screen.queryByRole('link', { name: /get started/i })).not.toBeInTheDocument()
+  })
+
   it('shows the batch send link when the bulk notifications flag is on', () => {
     renderSidebar(null, ['NOTIFY_OPERATIONS_ADMIN'], { bulk_notifications: true })
 

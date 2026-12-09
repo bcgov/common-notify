@@ -1,0 +1,59 @@
+@import '../variables';
+
+.get-started {
+  color: $dark-text;
+
+  p,
+  ul,
+  h3 {
+    margin: 0;
+  }
+
+  .get-started__intro,
+  .get-started__section-intro {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-sm;
+    font-size: $font-size-sm;
+  }
+
+  .get-started__section-intro ul {
+    padding-left: $spacing-md;
+  }
+
+  .get-started__panel {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-sm;
+    font-size: $font-size-sm;
+
+    h3 {
+      font-size: $font-size-sm;
+      font-weight: 700;
+    }
+
+    a {
+      color: var(--typography-color-link, #255a90);
+      text-decoration: underline;
+    }
+  }
+
+  .get-started__contact {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-sm;
+    font-size: $font-size-sm;
+
+    h3 {
+      font-size: $font-size-sm;
+      font-weight: 700;
+    }
+
+    a {
+      display: inline-flex;
+      align-items: center;
+      gap: $spacing-sm;
+      color: var(--typography-color-link, #255a90);
+    }
+  }
+}

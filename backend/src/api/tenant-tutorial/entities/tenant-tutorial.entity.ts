@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
-/** Tenant-wide progress through the Homepage "Set up your notifications" checklist (V89). */
+/** Tenant-wide progress through the Homepage "Set up your notifications" checklist (V90). */
 @Entity('tenant_tutorial')
 export class TenantTutorial {
   @PrimaryColumn({
@@ -9,6 +9,9 @@ export class TenantTutorial {
     primaryKeyConstraintName: 'pk_tenant_tutorial',
   })
   tenantId: string
+
+  @Column({ name: 'get_started_visited', default: false })
+  getStartedVisited: boolean
 
   @Column({ name: 'tenant_settings_visited', default: false })
   tenantSettingsVisited: boolean

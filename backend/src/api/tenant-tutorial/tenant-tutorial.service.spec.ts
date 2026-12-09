@@ -36,6 +36,7 @@ describe('TenantTutorialService', () => {
 
   it('reports nothing done for a tenant with no row', async () => {
     await expect(service.get('t-1')).resolves.toEqual({
+      getStartedVisited: false,
       tenantSettingsVisited: false,
       templateCreated: false,
       eventCreated: false,
@@ -46,6 +47,7 @@ describe('TenantTutorialService', () => {
 
   it("returns the tenant's stored flags", async () => {
     repository.findOne.mockResolvedValue({
+      getStartedVisited: true,
       tenantSettingsVisited: true,
       templateCreated: false,
       eventCreated: true,
@@ -53,6 +55,7 @@ describe('TenantTutorialService', () => {
     })
 
     await expect(service.get('t-1')).resolves.toEqual({
+      getStartedVisited: true,
       tenantSettingsVisited: true,
       templateCreated: false,
       eventCreated: true,

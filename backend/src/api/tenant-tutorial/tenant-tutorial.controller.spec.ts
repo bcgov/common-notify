@@ -10,6 +10,7 @@ import { CstarRole } from '../../enum/cstar-role.enum'
 
 describe('TenantTutorialController', () => {
   const state = {
+    getStartedVisited: false,
     tenantSettingsVisited: false,
     templateCreated: true,
     eventCreated: false,

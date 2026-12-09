@@ -17,6 +17,7 @@ export class TenantTutorialService {
   async get(tenantId: string): Promise<TenantTutorialDto> {
     const row = await this.tenantTutorialRepository.findOne({ where: { tenantId } })
     return {
+      getStartedVisited: row?.getStartedVisited ?? false,
       tenantSettingsVisited: row?.tenantSettingsVisited ?? false,
       templateCreated: row?.templateCreated ?? false,
       eventCreated: row?.eventCreated ?? false,

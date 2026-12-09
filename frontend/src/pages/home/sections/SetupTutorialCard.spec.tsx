@@ -36,6 +36,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const nothingDone: TenantTutorial = {
+  getStartedVisited: false,
   tenantSettingsVisited: false,
   templateCreated: false,
   eventCreated: false,
@@ -58,6 +59,10 @@ describe('SetupTutorialCard', () => {
     expect(
       await screen.findByRole('heading', { name: 'Set up your notifications' }),
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to Get Started page' })).toHaveAttribute(
+      'href',
+      '/get-started',
+    )
     expect(screen.getByRole('checkbox', { name: 'Set up your tenant' })).not.toBeChecked()
     expect(screen.getByRole('link', { name: 'Go to Settings page' })).toHaveAttribute(
       'href',
@@ -104,6 +109,7 @@ describe('SetupTutorialCard', () => {
   it('hides the checklist once every step is done', async () => {
     vi.mocked(getTutorial).mockResolvedValue({
       ...nothingDone,
+      getStartedVisited: true,
       tenantSettingsVisited: true,
       templateCreated: true,
     })

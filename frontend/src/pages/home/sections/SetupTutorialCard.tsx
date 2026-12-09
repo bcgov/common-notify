@@ -21,6 +21,13 @@ interface TutorialStep {
 
 const STEPS: TutorialStep[] = [
   {
+    flag: 'getStartedVisited',
+    title: 'Review the Get Started page',
+    description: 'Learn how Notify works and what you need before sending notifications.',
+    linkLabel: 'Go to Get Started page',
+    to: '/get-started',
+  },
+  {
     flag: 'tenantSettingsVisited',
     title: 'Set up your tenant',
     description:

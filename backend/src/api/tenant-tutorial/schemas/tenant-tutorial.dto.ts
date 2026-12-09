@@ -3,6 +3,9 @@ import { Equals, IsOptional } from 'class-validator'
 
 /** The tenant's progress through the Homepage setup checklist. */
 export class TenantTutorialDto {
+  @ApiProperty({ description: 'The Get Started page was opened, or the step was ticked' })
+  getStartedVisited: boolean
+
   @ApiProperty({ description: 'The Settings page was opened, or the step was ticked' })
   tenantSettingsVisited: boolean
 
@@ -23,6 +26,11 @@ export type TutorialFlag = keyof TenantTutorialDto
  * nothing to clear.
  */
 export class UpdateTenantTutorialDto {
+  @ApiPropertyOptional({ enum: [true] })
+  @IsOptional()
+  @Equals(true)
+  getStartedVisited?: true
+
   @ApiPropertyOptional({ enum: [true] })
   @IsOptional()
   @Equals(true)

@@ -1,0 +1,78 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import GetStarted from './GetStarted'
+import { completeTutorialSteps } from '@/api/tutorial.api'
+
+let canEdit = false
+let state: any
+
+vi.mock('@/redux/hooks', () => ({
+  useAppSelector: (selector: (value: unknown) => unknown) => selector(state),
+}))
+
+vi.mock('@/hooks/useCstarRoles', () => ({
+  useCstarRoles: () => ({ canEdit }),
+}))
+
+vi.mock('@/api/tutorial.api', () => ({
+  completeTutorialSteps: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: any) => <a href={to}>{children}</a>,
+}))
+
+describe('GetStarted page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canEdit = false
+    state = { tenant: { selectedTenant: { id: 'tenant-1', name: 'Tenant One' } } }
+  })
+
+  it('shows the page heading', () => {
+    render(<GetStarted />)
+
+    expect(screen.getByRole('heading', { name: 'Get Started', level: 1 })).toBeInTheDocument()
+  })
+
+  it('shows the send options and troubleshooting topics, expanded', () => {
+    render(<GetStarted />)
+
+    for (const label of [
+      '1. Send using the API',
+      '2. Send using the Notify interface',
+      "I can't create or edit an event",
+      'My notification failed',
+      'My notification preview contains missing information',
+    ]) {
+      expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'true')
+    }
+    expect(screen.getByRole('link', { name: 'Event Notification' })).toHaveAttribute(
+      'href',
+      '/events',
+    )
+  })
+
+  it('closes the tech docs alert', async () => {
+    render(<GetStarted />)
+
+    expect(screen.getByText('Need step-by-step instructions?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /close/i }))
+
+    expect(screen.queryByText('Need step-by-step instructions?')).not.toBeInTheDocument()
+  })
+
+  it("completes the Homepage checklist's Get Started step for an editor", () => {
+    canEdit = true
+    render(<GetStarted />)
+
+    expect(completeTutorialSteps).toHaveBeenCalledWith({ getStartedVisited: true })
+  })
+
+  it('leaves the checklist alone for a read-only user', () => {
+    render(<GetStarted />)
+
+    expect(completeTutorialSteps).not.toHaveBeenCalled()
+  })
+})
