@@ -42,7 +42,7 @@ COMMENT ON COLUMN notify.tenant_tutorial.tenant_id IS
 COMMENT ON COLUMN notify.tenant_tutorial.get_started_visited IS
   'True once a template editor or operations admin opened the Get Started page, or ticked the "Review the Get Started page" step.';
 COMMENT ON COLUMN notify.tenant_tutorial.tenant_settings_visited IS
-  'True once a template editor or operations admin opened the Settings page, or ticked the "Set up your tenant" step.';
+  'True once the tenant saved any tab of the Settings page, or ticked the "Set up your tenant" step.';
 COMMENT ON COLUMN notify.tenant_tutorial.template_created IS
   'True once the tenant created a template, or ticked the "Create a template" step.';
 COMMENT ON COLUMN notify.tenant_tutorial.event_created IS

@@ -12,6 +12,7 @@ import { CstarRole } from '../../enum/cstar-role.enum'
 import type { Tenant } from '../admin/tenants/entities/tenant.entity'
 import { EmailLogoService } from '../email-logo/email-logo.service'
 import { ApprovedEmailLogoDto } from '../email-logo/schemas/approved-email-logo.dto'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 import { TenantSettings } from './entities/tenant-settings.entity'
 import { UpdateEmailSettingsDto } from './schemas/update-email-settings.dto'
 import { UpdateSmsSettingsDto } from './schemas/update-sms-settings.dto'
@@ -28,6 +29,7 @@ export class TenantSettingsController {
   constructor(
     private readonly tenantSettingsService: TenantSettingsService,
     private readonly emailLogoService: EmailLogoService,
+    private readonly tenantTutorialService: TenantTutorialService,
   ) {}
 
   @Version('1')
@@ -65,19 +67,22 @@ export class TenantSettingsController {
     }))
   }
 
+  // Saving any tab completes the Homepage checklist's "Set up your tenant" step.
   // Tenant tab update
   @Version('1')
   @Patch('tenant')
   @Roles(CstarRole.NOTIFY_OPERATIONS_ADMIN)
   @ApiOperation({ summary: 'Update tenant settings for the authenticated tenant' })
   @ApiOkResponse({ type: TenantSettings })
-  updateTenantSettings(
+  async updateTenantSettings(
     @Req() req: Request,
     @Body() dto: UpdateTenantSettingsDto,
   ): Promise<TenantSettings> {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
-    return this.tenantSettingsService.upsert(tenant.id, dto, userGuid)
+    const settings = await this.tenantSettingsService.upsert(tenant.id, dto, userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    return settings
   }
 
   // Email tab update
@@ -86,13 +91,15 @@ export class TenantSettingsController {
   @Roles(CstarRole.NOTIFY_OPERATIONS_ADMIN)
   @ApiOperation({ summary: 'Update email settings for the authenticated tenant' })
   @ApiOkResponse({ type: TenantSettings })
-  updateEmailSettings(
+  async updateEmailSettings(
     @Req() req: Request,
     @Body() dto: UpdateEmailSettingsDto,
   ): Promise<TenantSettings> {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
-    return this.tenantSettingsService.upsertEmailSettings(tenant.id, dto, userGuid)
+    const settings = await this.tenantSettingsService.upsertEmailSettings(tenant.id, dto, userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    return settings
   }
 
   // SMS tab update
@@ -101,12 +108,14 @@ export class TenantSettingsController {
   @Roles(CstarRole.NOTIFY_OPERATIONS_ADMIN)
   @ApiOperation({ summary: 'Update SMS settings for the authenticated tenant' })
   @ApiOkResponse({ type: TenantSettings })
-  updateSmsSettings(
+  async updateSmsSettings(
     @Req() req: Request,
     @Body() dto: UpdateSmsSettingsDto,
   ): Promise<TenantSettings> {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
-    return this.tenantSettingsService.upsertSmsSettings(tenant.id, dto, userGuid)
+    const settings = await this.tenantSettingsService.upsertSmsSettings(tenant.id, dto, userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    return settings
   }
 }
