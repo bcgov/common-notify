@@ -24,6 +24,7 @@ import {
   QUEUE_MAX_STALLED_COUNT,
   QUEUE_METRICS_MAX_DATA_POINTS,
   type RedisConfig,
+  waitForRedisReady,
 } from './redis-connection'
 
 const base: RedisConfig = {
@@ -177,5 +178,41 @@ describe('createWorker', () => {
       processor,
       expect.objectContaining({ settings: { backoffStrategy } }),
     )
+  })
+})
+
+describe('waitForRedisReady', () => {
+  const connecting = () => {
+    const handlers: Record<string, () => void> = {}
+    const redis = {
+      status: 'connecting',
+      once: vi.fn((event: string, handler: () => void) => (handlers[event] = handler)),
+    }
+    return { redis: redis as never, handlers }
+  }
+
+  it('returns at once without a client or when it is already connected', async () => {
+    await expect(waitForRedisReady(null, 60_000)).resolves.toBeUndefined()
+    await expect(waitForRedisReady({ status: 'ready' } as never, 60_000)).resolves.toBeUndefined()
+  })
+
+  it('waits for the connection', async () => {
+    const { redis, handlers } = connecting()
+    let done = false
+    const waiting = waitForRedisReady(redis, 60_000).then(() => (done = true))
+    await Promise.resolve()
+    expect(done).toBe(false)
+
+    handlers.ready()
+    await waiting
+    expect(done).toBe(true)
+  })
+
+  it('gives up waiting after the timeout, without failing', async () => {
+    vi.useFakeTimers()
+    const waiting = waitForRedisReady(connecting().redis, 2000)
+    await vi.advanceTimersByTimeAsync(2000)
+    await expect(waiting).resolves.toBeUndefined()
+    vi.useRealTimers()
   })
 })
