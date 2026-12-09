@@ -196,6 +196,17 @@ function record(scope: Scope, name: string, use: VariableUse): void {
   for (const section of scope.sections) section.add(name, use)
 }
 
+/** An {{#each x}} open, whose tokens are `each x` and optionally `as |item|`. */
+function openEach(tokens: string[], scope: Scope, isHandlebars: boolean): Scope {
+  // A loop inside an item is out of reach: neither it nor its names get an input.
+  if (isHandlebars && scope.isItem) return hiddenScope(true)
+  const name = tokens[1]
+  record(scope, name, 'looped')
+  if (!isHandlebars) return scope
+  const alias = tokens[2] === 'as' ? tokens[3]?.replaceAll('|', '') : undefined
+  return { collector: scope.collector?.child(name) ?? null, sections: [], isItem: true, alias }
+}
+
 /**
  * A block open: {{#if x}}, {{#unless x}}, {{#each x}}, {{#with x}}, a section {{#x}} or an
  * inverted section {{^x}}. Returns the scope the block's own tags read.
@@ -219,12 +230,7 @@ function openBlock(inner: string, scope: Scope, isHandlebars: boolean): Scope {
       record(scope, name, 'printed')
       return isHandlebars ? hiddenScope(scope.isItem) : scope
     }
-    // A loop inside an item is out of reach: neither it nor its names get an input.
-    if (isHandlebars && scope.isItem) return hiddenScope(true)
-    record(scope, name, 'looped')
-    if (!isHandlebars) return scope
-    const alias = tokens[2] === 'as' ? tokens[3]?.replaceAll('|', '') : undefined
-    return { collector: scope.collector?.child(name) ?? null, sections: [], isItem: true, alias }
+    return openEach(tokens, scope, isHandlebars)
   }
 
   // A section {{#x}} / {{^x}}: the token itself is the variable, a condition or a list to loop over
