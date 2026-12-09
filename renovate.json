@@ -1,8 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Renovate configuration for common-notify: all updates consolidated into a single manually-reviewed PR",
-  "extends": ["github>bcgov/renovate-config#2026.9.26"],
-  "schedule": ["before 4am on Monday"],
+  "extends": [
+    "github>bcgov/renovate-config#2026.9.26"
+  ],
+  "schedule": [
+    "before 4am on Monday"
+  ],
   "prConcurrentLimit": 1,
   "prHourlyLimit": 0,
   "packageRules": [
@@ -14,7 +18,8 @@
         "docker-compose",
         "github-actions",
         "helm-values",
-        "helmv3"
+        "helmv3",
+        "custom.regex"
       ],
       "matchUpdateTypes": [
         "major",
@@ -30,7 +35,9 @@
   ],
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["security"],
+    "labels": [
+      "security"
+    ],
     "groupName": "all dependencies",
     "automerge": false
   },
@@ -41,10 +48,40 @@
   },
   "helm-values": {
     "enabled": true,
-    "managerFilePatterns": ["/charts/.+/values\\.ya?ml$/"]
+    "managerFilePatterns": [
+      "/charts/.+/values\\.ya?ml$/"
+    ]
   },
   "helmv3": {
     "enabled": true,
-    "managerFilePatterns": ["/charts/.+/Chart\\.ya?ml$/"]
-  }
+    "managerFilePatterns": [
+      "/charts/.+/Chart\\.ya?ml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Helm charts pinned by --version in deploy-monitoring.yml (Grafana repo)",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/deploy-monitoring\\.yml$/"
+      ],
+      "matchStrings": [
+        "grafana/(?<depName>\\S+) \\\\\\n\\s+--version (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://grafana.github.io/helm-charts"
+    },
+    {
+      "customType": "regex",
+      "description": "Helm charts pinned by --version in deploy-monitoring.yml (prometheus-community repo)",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/deploy-monitoring\\.yml$/"
+      ],
+      "matchStrings": [
+        "prometheus-community/(?<depName>\\S+) \\\\\\n\\s+--version (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://prometheus-community.github.io/helm-charts"
+    }
+  ]
 }
