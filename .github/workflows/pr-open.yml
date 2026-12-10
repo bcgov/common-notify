@@ -70,27 +70,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # publish-gateway --qualifier dev is a FULL RECONCILE of the dev slice:
-          # anything not in the published file is DELETED. Publishing only this PR's
-          # service therefore prunes the permanent DEV service and every other PR.
-          # So we rebuild the full dev set — DEV + all open PRs — and publish that,
-          # exactly like the merge workflow's DEV gateway job. (CCP-5589 / preserves
-          # DEV service on PR publish.)
-          chmod +x api-gateway/scripts/generate-gateway-config.sh api-gateway/scripts/generate-gateway-for-stage.sh
-
-          # Permanent DEV service
-          api-gateway/scripts/generate-gateway-for-stage.sh dev
-          cp api-gateway/generated/gw-active-services.yaml api-gateway/generated/gw-dev-with-prs.yaml
-
-          # Fold in every open PR (includes this one)
-          OPEN_PRS=$(gh pr list --state open --json number --jq '.[].number')
-          echo "Open PRs to include: ${OPEN_PRS:-<none>}"
-          for PR_NUM in $OPEN_PRS; do
-            api-gateway/scripts/generate-gateway-config.sh pr common-notify-${PR_NUM}
-            echo "---" >> api-gateway/generated/gw-dev-with-prs.yaml
-            cat api-gateway/generated/gw-routes-pr.yaml >> api-gateway/generated/gw-dev-with-prs.yaml
-          done
-          mv api-gateway/generated/gw-dev-with-prs.yaml api-gateway/generated/gw-active-services.yaml
+          # --qualifier dev is a full reconcile, so the file has to hold DEV and every
+          # open PR. --current says this PR's routes come from the checkout; the rest
+          # are read from their own heads (CCP-5821).
+          bash api-gateway/scripts/generate-dev-with-prs.sh --current ${{ github.event.number }}
 
       - name: Publish DEV + PR config (path-based routing, preserves DEV)
         uses: ./.github/actions/gwa-publish

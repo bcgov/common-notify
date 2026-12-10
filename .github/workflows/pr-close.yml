@@ -66,27 +66,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # --qualifier dev is a full reconcile, so the file must hold everything that stays:
-          # DEV and every PR except this one. Publishing the remaining PRs alone would delete
-          # DEV's routes as well.
-          chmod +x api-gateway/scripts/generate-gateway-config.sh api-gateway/scripts/generate-gateway-for-stage.sh
-          CURRENT_PR=${{ github.event.number }}
-          OTHER_OPEN_PRS=$(gh pr list --state open --json number --jq '.[] | select(.number != '$CURRENT_PR') | .number')
-
-          api-gateway/scripts/generate-gateway-for-stage.sh dev
-          cp api-gateway/generated/gw-active-services.yaml api-gateway/generated/gw-dev-with-prs.yaml
-
-          echo "Remaining open PRs: ${OTHER_OPEN_PRS:-<none>}"
-          for PR_NUM in $OTHER_OPEN_PRS; do
-            api-gateway/scripts/generate-gateway-config.sh pr common-notify-${PR_NUM}
-            echo "---" >> api-gateway/generated/gw-dev-with-prs.yaml
-            cat api-gateway/generated/gw-routes-pr.yaml >> api-gateway/generated/gw-dev-with-prs.yaml
-          done
+          # --qualifier dev is a full reconcile, so the file must hold everything that
+          # stays: DEV and every PR except this one. Each remaining PR's routes are read
+          # from its own head (CCP-5821).
+          bash api-gateway/scripts/generate-dev-with-prs.sh --exclude ${{ github.event.number }}
 
       - name: Remove this PR's routes (publish DEV + remaining PRs to dev qualifier)
         uses: ./.github/actions/gwa-publish
         with:
           gwa_acct: ${{ secrets.GWA_ACCT }}
-          convert_from: api-gateway/generated/gw-dev-with-prs.yaml
+          convert_from: api-gateway/generated/gw-active-services.yaml
           config_file: api-gateway/generated/gw-kong-dev.yaml
           qualifier: dev

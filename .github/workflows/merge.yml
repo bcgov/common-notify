@@ -85,45 +85,15 @@ jobs:
       cancel-in-progress: false # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7
-      - name: Generate DEV gateway configuration
-        run: |
-          chmod +x api-gateway/scripts/generate-gateway-for-stage.sh
-          # Generate DEV's routes standalone (tagged ns.gw-fe8c5.dev). TEST/PROD are published
-          # independently under their own qualifiers in the jobs below and are not affected.
-          api-gateway/scripts/generate-gateway-for-stage.sh dev
-
-      - name: Add open PR routes (path-based routing)
+      - name: Generate DEV + all open-PR config
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Find all open PRs to preserve their routes (path-based routing on same tag as DEV)
-          OPEN_PRS=$(gh pr list --state open --json number --jq '.[].number')
-
-          if [ -z "$OPEN_PRS" ]; then
-            echo "No open PRs found - applying DEV config only"
-            exit 0
-          fi
-
-          echo "Found open PRs: $OPEN_PRS"
-          echo "Generating PR configs to preserve routes alongside DEV..."
-
-          # Start with DEV config
-          cp api-gateway/generated/gw-active-services.yaml api-gateway/generated/gw-dev-with-prs.yaml
-
-          # Generate and append each open PR config
-          for PR_NUM in $OPEN_PRS; do
-            echo "Adding PR-${PR_NUM} routes..."
-            chmod +x api-gateway/scripts/generate-gateway-config.sh
-            api-gateway/scripts/generate-gateway-config.sh pr common-notify-${PR_NUM}
-
-            # Append PR config to combined file
-            echo "---" >> api-gateway/generated/gw-dev-with-prs.yaml
-            cat api-gateway/generated/gw-routes-pr.yaml >> api-gateway/generated/gw-dev-with-prs.yaml
-          done
-
-          # Use combined file for apply
-          mv api-gateway/generated/gw-dev-with-prs.yaml api-gateway/generated/gw-active-services.yaml
-          echo "✅ Combined DEV + ${OPEN_PRS} PR route(s)"
+          # --qualifier dev is a full reconcile, so the file has to hold DEV and every
+          # open PR or their routes are deleted. Each PR's routes are read from its own
+          # head (CCP-5821). TEST and PROD publish under their own qualifiers below and
+          # are not affected.
+          bash api-gateway/scripts/generate-dev-with-prs.sh
 
       # NOTE: DEV now uses `gwa publish-gateway --qualifier dev` (same pattern as TEST/PROD).
       # The gwservice-to-kong.py converter sets strip_path: false to preserve path-based routing.

@@ -32,6 +32,12 @@ generate_env_config() {
     exit 1
   fi
   local TEMPLATE_FILE="${SCRIPT_DIR}/templates/routes.yaml"
+  # A PR's routes have to be generated from that PR's own routes.yaml. Generating
+  # them from whichever checkout happens to be publishing deletes any route the PR
+  # added, because --qualifier dev is a full reconcile (CCP-5821).
+  if [ "$env" == "pr" ] && [ -n "${PR_ROUTES_TEMPLATE:-}" ]; then
+    TEMPLATE_FILE="${PR_ROUTES_TEMPLATE}"
+  fi
   local OUTPUT_FILE="${SCRIPT_DIR}/generated/gw-routes-${env}.yaml"
 
   # Set default release name if not provided
