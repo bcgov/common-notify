@@ -172,28 +172,67 @@ groups:
           summary: "Pod not ready: {{ $labels.namespace }}/{{ $labels.pod }}"
           description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} has been not Ready (failing its readiness probe, or stuck starting) for over 10 minutes."
 
-      # Job pods are excluded from PodNotReady, so a failed Crunchy backup is
-      # reported here instead. Keeps firing until the failed pod is cleaned up.
+      # Keyed off the Job, not the pod: a failed pod the Job controller then
+      # retried successfully lingers until the Job is pruned and is not a failed
+      # backup. kube_job_* is unavailable here (KSM has no batch/jobs collector),
+      # hence the kube_pod_owner join. A Job fires when it has a failed pod
+      # created in the last 24h, no pod that succeeded in the last 24h, and no
+      # attempt in flight.
+      #
+      # Trap: completed pods are swept in bulk while Failed pods and the Job
+      # remain, so "no Succeeded pod right now" is not "never succeeded". The
+      # Succeeded side looks back over the same 24h as the failed-pod age cap,
+      # which always covers a sibling that succeeded after the failure.
       - uid: cn-backup-job-failed
         title: BackupJobFailed
         condition: C
         noDataState: OK
         execErrState: OK
-        for: 1m
+        # Each new attempt resets this, so it only has to outlast one back-off
+        # wait between retries (at most 320s at backoffLimit 6).
+        for: 10m
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: prometheus
             model:
               editorMode: code
+              # max by on the owner side keeps the join one-to-one if KSM ever
+              # exposes a pod twice (e.g. mid-rollout); a many-to-many error would
+              # be swallowed by execErrState: OK.
               expr: |
-                max by (namespace, pod) (
-                  kube_pod_status_phase{
+                count by (namespace, owner_name) (
+                  (
+                    (kube_pod_status_phase{
+                      namespace=~"f6bc3f-(test|prod)",
+                      phase="Failed"
+                    } == 1)
+                    and on (namespace, pod)
+                    (time() - kube_pod_created{namespace=~"f6bc3f-(test|prod)"} < 86400)
+                  )
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
+                )
+                unless on (namespace, owner_name)
+                count by (namespace, owner_name) (
+                  (max_over_time(kube_pod_status_phase{
                     namespace=~"f6bc3f-(test|prod)",
-                    phase="Failed"
-                  }
-                ) > 0
-                and on (namespace, pod) kube_pod_owner{owner_kind="Job"}
+                    phase="Succeeded"
+                  }[24h]) == 1)
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (
+                      max_over_time(kube_pod_owner{namespace=~"f6bc3f-(test|prod)", owner_kind="Job"}[24h])
+                    )
+                )
+                unless on (namespace, owner_name)
+                count by (namespace, owner_name) (
+                  (kube_pod_status_phase{
+                    namespace=~"f6bc3f-(test|prod)",
+                    phase=~"Running|Pending"
+                  } == 1)
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
+                )
               instant: true
               refId: A
           - refId: C
@@ -209,9 +248,9 @@ groups:
           service: common-notify
           component: backup
         annotations:
-          short: "{{ $labels.namespace }}/{{ $labels.pod }} backup job failed"
-          summary: "Backup job failed: {{ $labels.namespace }}/{{ $labels.pod }}"
-          description: "Job pod {{ $labels.pod }} in {{ $labels.namespace }} ended in Failed. Check the pod logs; for a Crunchy pgBackRest job, confirm the next scheduled backup succeeds."
+          short: "{{ $labels.namespace }}/{{ $labels.owner_name }} backup job failed"
+          summary: "Backup job failed: {{ $labels.namespace }}/{{ $labels.owner_name }}"
+          description: "Job {{ $labels.owner_name }} in {{ $labels.namespace }} has a pod that failed in the last 24h, no pod that succeeded in the last 24h and no retry in progress, so the Job did not complete. Stops firing 24h after the failure even if unfixed. Check the pod logs; for a Crunchy pgBackRest job, check `pgbackrest info` for this schedule's backup."
 
       - uid: cn-deployment-replicas
         title: DeploymentReplicasMismatch
@@ -404,7 +443,11 @@ groups:
   # Completed/Error and would otherwise register as "not ready" and fire a
   # permanent false-positive:
   #   Postgres primary : pg-<id>-crunchy-db-<hash>-0   (regex: pg-.*-crunchy-db-.*)
-  #   Redis master     : common-notify-redis-master-0  (regex: common-notify-redis-master-.*)
+  #   Redis nodes      : common-notify-redis-node-{0,1,2} (regex: common-notify-redis-node-.*)
+  #   Redis runs under Sentinel with quorum 2 (CCP-6557), so readiness is counted
+  #   rather than maxed: 3 or 2 ready is healthy, 1 or 0 is not. At 1 ready there
+  #   is no quorum, so a lone pod cannot be promoted and cannot survive another
+  #   loss - whether or not it happens to be the master, writes are at an end.
   # =========================================================================
 
   - orgId: 1
@@ -464,13 +507,21 @@ groups:
             model:
               editorMode: code
               expr: |
-                max by (namespace) (
+                count by (namespace) (
                   kube_pod_status_ready{
                     namespace=~"f6bc3f-(test|prod)",
                     condition="true",
-                    pod=~"common-notify-redis-master-.*"
+                    pod=~"common-notify-redis-node-.*"
+                  } == 1
+                )
+                or
+                count by (namespace) (
+                  kube_pod_status_ready{
+                    namespace=~"f6bc3f-(test|prod)",
+                    condition="true",
+                    pod=~"common-notify-redis-node-.*"
                   }
-                ) < 1
+                ) * 0
               instant: true
               refId: A
           - refId: C
@@ -479,16 +530,16 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: { type: lt, params: [1] }
+                - evaluator: { type: lt, params: [2] }
               refId: C
         labels:
           severity: critical
           service: common-notify
           component: redis
         annotations:
-          short: "{{ $labels.namespace }} Redis has no ready pod"
+          short: "{{ $labels.namespace }} Redis down to {{ printf \"%.0f\" $values.A.Value }} ready pod(s)"
           summary: "Redis unavailable: {{ $labels.namespace }}"
-          description: "No ready Redis pod in {{ $labels.namespace }} for 3+ minutes — the queue/cache backend is unavailable."
+          description: "Only {{ printf \"%.0f\" $values.A.Value }} of 3 Redis pods ready in {{ $labels.namespace }} for 3+ minutes. Sentinel quorum is 2, so below that no replica can be promoted: if the surviving pod is not the master it is read-only, and if it is the master it cannot be replaced. Either way writes are failing or one loss away from failing."
 
   # =========================================================================
   # RESOURCE USAGE — reads the PLATFORM monitoring stack, not our Prometheus

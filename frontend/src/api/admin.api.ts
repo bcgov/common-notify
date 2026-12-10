@@ -9,6 +9,12 @@ export interface TenantReference {
  * Admin API for managing tenants and API keys
  */
 export const adminApi = {
+  async getTenantOptions(): Promise<TenantReference[]> {
+    return get<TenantReference[]>({
+      ...generateApiParameters('/api/v1/admin/tenants/options'),
+      skipGlobalLoading: true,
+    })
+  },
   /**
    * Get all tenants in the notify database
    * GET /api/v1/admin/tenants

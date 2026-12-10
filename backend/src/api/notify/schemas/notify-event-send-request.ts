@@ -1,6 +1,21 @@
-import { ArrayMaxSize, IsArray, IsEmail, IsObject, IsOptional, IsUUID } from 'class-validator'
-import { ApiProperty, ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEmail,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Validate,
+  ValidateIf,
+} from 'class-validator'
+import { Transform } from 'class-transformer'
+import { ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
+import { EventIdentifierValidator } from './validators/event-identifier.validator'
 import { IsValidMergeArray } from './validators/merge-array.validator'
+import { PriorityProperty } from './priority-property.decorator'
+import type { NotificationPriority } from '../../../queue/job-priority'
 
 export const TEST_SEND_MAX_RECIPIENTS = 5
 
@@ -13,9 +28,28 @@ export const TEST_SEND_MAX_MERGE_ROWS = TEST_SEND_MAX_RECIPIENTS + 1
     'the event’s channel settings; only the values substituted into the template are supplied here.',
 })
 export class NotifyEventSendRequest {
-  @ApiProperty({ description: 'Event to send the notification for', format: 'uuid' })
-  @IsUUID()
-  eventId: string
+  @ApiPropertyOptional({
+    description:
+      'Event UUID. Supply exactly one of eventId or eventShortName; the tenant comes from authentication.',
+    format: 'uuid',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  @Validate(EventIdentifierValidator)
+  eventId?: string
+
+  @ApiPropertyOptional({
+    description:
+      'Tenant-scoped event short name, matched case insensitively. Supply instead of eventId.',
+    example: 'permit-approved',
+    maxLength: 64,
+    pattern: '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  eventShortName?: string
 
   @ApiPropertyOptional({
     type: 'object',
@@ -26,6 +60,10 @@ export class NotifyEventSendRequest {
   @IsOptional()
   @IsObject()
   params?: Record<string, unknown>
+
+  /** Queue priority. Defaults to normal, or low for a merge. */
+  @PriorityProperty()
+  priority?: NotificationPriority
 }
 
 @ApiSchema({

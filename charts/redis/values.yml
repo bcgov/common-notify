@@ -1,6 +1,7 @@
 # Redis configuration for job queues and caching
-# Based on BC Gov OpenShift best practices - using Sentinel architecture
-# Storage quota freed - ready for automated deployment
+# NOTE: #353's merge run was dropped by merge.yml's workflow-level concurrency
+# group, and the Redis deploy only fires when charts/redis/ is in the HEAD^ diff,
+# so the PDB fix below never reached TEST/PROD. This line re-fires that trigger.
 architecture: replication
 global:
   storageClass: netapp-block-standard
@@ -55,9 +56,29 @@ master:
     limits:
       cpu: 500m
       memory: 1Gi
+  # The chart's default PDB is maxUnavailable: 1, which on a single-pod master
+  # permits the eviction it should prevent (CCP-5828). minAvailable: 1 blocks a
+  # drain instead of silently taking Redis down; see the PR for the trade-off.
+  pdb:
+    create: true
+    minAvailable: 1
+    maxUnavailable: ""
 replica:
   shareProcessNamespace: true
-  replicaCount: 2
+  # Sentinel needs 3 nodes: with quorum 2, losing one still leaves a
+  # quorum that can elect a new master. 2 nodes cannot.
+  replicaCount: 3
+  # `hard`, not the chart's default `soft`. Quorum only survives a host failure
+  # if the nodes are on different hosts, and `soft` is a preference the scheduler
+  # may ignore - PROD had the master and a replica on the same node under it.
+  podAntiAffinityPreset: hard
+  # Under Sentinel the node PDB comes from `coalesce .Values.pdb .Values.replica.pdb`
+  # (templates/sentinel/pdb.yaml) - master.pdb is NOT consulted. maxUnavailable: 1
+  # keeps quorum (2 of 3) while still letting a node drain proceed.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   podSecurityContext:
     enabled: true
     fsGroup: null
@@ -84,14 +105,14 @@ replica:
       cpu: 500m
       memory: 1Gi
 sentinel:
-  # Sentinel is DISABLED. Every environment actually runs the replication
-  # architecture (separate redis-master + redis-replicas StatefulSets), and the
-  # app connects to `common-notify-redis-master`. This value used to say `true`,
-  # but the whole redis: block was nested and ignored, so Sentinel never ran.
-  # Enabling it now would switch to the `redis-node` topology, remove the
-  # `-redis-master` service the backend targets, and break the app. Keep it off.
-  enabled: false
-  quorum: 1
+  enabled: true
+  quorum: 2
+  # Chart default is 60000. Lowered because the redis liveness probe restarts a
+  # hung container in ~30s, so at 60s kubelet always won the race and Sentinel
+  # never promoted. 10s decides first and bounds an unplanned outage to ~10-15s.
+  # Safe to be this low here: the dataset is ~4MB, so a needless failover costs
+  # almost nothing. failoverTimeout and parallelSyncs stay at chart defaults.
+  downAfterMilliseconds: 10000
   podSecurityContext:
     enabled: true
     fsGroup: null
@@ -101,7 +122,11 @@ sentinel:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest to the same Redis 8.10.3 as the image above. The chart
+    # default is bitnami/redis-sentinel:latest, rebuilt as recently as 2026-11-29.
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-sentinel
+    digest: "sha256:4471c5162bae0543119a5d960272abe42c9b5a4fe6e7aba9cca49ffcb77130e8"
   persistence:
     enabled: true
     accessMode: ReadWriteOnce
@@ -145,7 +170,11 @@ metrics:
     runAsUser: null
     runAsNonRoot: false
   image:
+    # Pinned by digest: on :latest the three pods in one release had already
+    # drifted onto two different exporter builds (CCP-6557).
     registry: artifacts.developer.gov.bc.ca/docker-remote
+    repository: bitnami/redis-exporter
+    digest: "sha256:81a8259627e4fb2d5e16106f8e57eb7ffa3cd6d1ad3815d5e484e5b3c065b0f7"
   #-- the exporter is idle between scrapes but spikes during them; 200m throttled it
   resources:
     requests:
