@@ -224,8 +224,9 @@ grafana.ini:
     name_attribute_path: name
 
     # CSS exposes the roles assigned on an integration in `client_roles`. The
-    # `groups` claim this read is never present, so every IDIR user fell through to
-    # Viewer, and Grafana's per-login role sync undid manual promotions (CCP-6580).
+    # `groups` claim this used to read is never present on a CSS token, so every
+    # IDIR user fell through to Viewer and the per-login role sync then undid any
+    # manual promotion (CCP-6580).
     role_attribute_path: contains(client_roles[*], 'grafana-admin') && 'Admin' || 'Viewer'
     role_attribute_strict: false
 
