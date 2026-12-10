@@ -45,8 +45,23 @@ backend:
   #-- raising it costs no quota; it must stay well under the container's memory limit.
   heapMb: 512
   #-- memory the scheduler reserves for each backend pod. Kept low by default because DEV
-  #-- hosts every PR environment under one quota; TEST and PROD raise it in merge.yml.
+  #-- hosts every PR environment under one quota; TEST and PROD raise it in values-*.yaml.
+  #-- It is deliberately NOT raised here even though DEV's 30-day peak RSS is 218Mi: DEV has
+  #-- ~1.6Gi of requests.memory headroom across 9 backend pods, so a bigger default would
+  #-- stop PR environments scheduling. Fixing that needs more quota, not a larger request.
   memoryRequest: 200Mi
+  #-- observed 4-6m. A value here only so it stops being hardcoded in the template.
+  cpuRequest: 50m
+  #-- Limits are the ceiling a pod may burst to, and are what the scheduler does NOT account
+  #-- for. These were hardcoded at 4 CPU / 8Gi -- 80x and 35x the observed peak -- which let
+  #-- a few pods push a node into memory pressure on figures nothing reserved (CCP-5829).
+  #-- 8Gi was unreachable regardless, because heapMb caps V8 at 512MB.
+  #-- 1Gi stays above that heap cap plus non-heap overhead, so the process still hits its own
+  #-- heap limit, which surfaces as a catchable JS error, before the cgroup SIGKILLs it.
+  #-- Limits do not count against requests.cpu/requests.memory quota, so this costs nothing.
+  memoryLimit: 1Gi
+  #-- Node runs JS on one thread plus the libuv threadpool (4 by default) for crypto/zlib/fs.
+  cpuLimit: 2
   #-- seconds a stopping pod gets to finish in-flight queue jobs before it is killed. With
   #-- Recreate, a deploy waits this long only while a pod is mid-batch; idle pods exit once
   #-- preStopSleepSeconds is up.
@@ -233,6 +248,17 @@ frontend:
   #-- the number of replicas. Only applied when autoscaling is off for this
   #-- component (global.autoscaling AND frontend.autoscaling.enabled).
   replicaCount: 1
+
+  #-- caddy actually uses 108-145Mi, so 50Mi reserves about a third of real usage. Raised in
+  #-- values-test.yaml and values-prod.yaml only: DEV runs 9 of these under one quota with
+  #-- ~1.6Gi of headroom, and a 192Mi default there would exceed it (CCP-5829).
+  memoryRequest: 50Mi
+  #-- observed 3m.
+  cpuRequest: 30m
+  #-- was hardcoded at 4 CPU / 8Gi against 145Mi of observed peak. caddy serves static files
+  #-- and has no workload that grows a heap, so 512Mi is ~3.5x peak with room to spare.
+  memoryLimit: 512Mi
+  cpuLimit: 1
 
   # -- Kubernetes Secret containing Keycloak and API Gateway configuration
   secrets:

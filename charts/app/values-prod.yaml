@@ -55,6 +55,11 @@ backend:
 
 frontend:
   deploymentStrategy: RollingUpdate
+  #-- caddy uses 108-145Mi here, so the 50Mi default reserved about a third of real usage and
+  #-- the scheduler packed pods onto nodes on that basis (CCP-5829). Raised only in TEST and
+  #-- PROD: DEV cannot absorb it. Costs 142Mi per pod, against 2780Mi of requests.memory
+  #-- headroom in this namespace.
+  memoryRequest: 192Mi
   autoscaling:
     enabled: true
     minReplicas: 2

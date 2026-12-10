@@ -151,11 +151,11 @@ spec:
             timeoutSeconds: 5
           resources:
             requests:
-              cpu: 30m
-              memory: 50Mi
+              cpu: {{ .Values.frontend.cpuRequest | default "30m" }}
+              memory: {{ .Values.frontend.memoryRequest | default "192Mi" }}
             limits:
-              cpu: 4
-              memory: 8Gi
+              cpu: {{ .Values.frontend.cpuLimit | default "1" }}
+              memory: {{ .Values.frontend.memoryLimit | default "512Mi" }}
           volumeMounts:
             - name: data
               mountPath: /data

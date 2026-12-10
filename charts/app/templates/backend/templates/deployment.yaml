@@ -311,13 +311,13 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 30
             timeoutSeconds: 5
-          resources: # this is optional
+          resources:
             requests:
-              cpu: 50m
-              memory: {{ .Values.backend.memoryRequest | default "200Mi" }}
+              cpu: {{ .Values.backend.cpuRequest | default "50m" }}
+              memory: {{ .Values.backend.memoryRequest | default "256Mi" }}
             limits:
-              cpu: 4
-              memory: 8Gi
+              cpu: {{ .Values.backend.cpuLimit | default "2" }}
+              memory: {{ .Values.backend.memoryLimit | default "1Gi" }}
           volumeMounts:
             - name: email-logo-seed-assets
               mountPath: /app/email-logo-seed-assets
