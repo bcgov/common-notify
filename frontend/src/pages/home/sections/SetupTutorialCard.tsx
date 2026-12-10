@@ -5,6 +5,7 @@ import type { LinkProps } from '@tanstack/react-router'
 import { Button, Checkbox } from '@bcgov/design-system-react-components'
 import { useAppSelector } from '@/redux/hooks'
 import { useCstarRoles } from '@/hooks/useCstarRoles'
+import { CstarRole } from '@/enum/cstar-role.enum'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
 import { completeTutorialSteps, getTutorial } from '@/api/tutorial.api'
 import type { TenantTutorial, TutorialFlag } from '@/api/tutorial.api'
@@ -17,7 +18,11 @@ interface TutorialStep {
   description: string
   linkLabel: string
   to: LinkProps['to']
+  /** Roles shown the step: those that can act on it. The backend enforces the same split. */
+  roles: CstarRole[]
 }
+
+const EDITOR_ROLES = [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN]
 
 const STEPS: TutorialStep[] = [
   {
@@ -26,6 +31,11 @@ const STEPS: TutorialStep[] = [
     description: 'Learn how Notify works and what you need before sending notifications.',
     linkLabel: 'Go to Get Started page',
     to: '/get-started',
+    roles: [
+      CstarRole.NOTIFY_VIEWER,
+      CstarRole.NOTIFY_TEMPLATE_EDITOR,
+      CstarRole.NOTIFY_OPERATIONS_ADMIN,
+    ],
   },
   {
     flag: 'tenantSettingsVisited',
@@ -34,6 +44,7 @@ const STEPS: TutorialStep[] = [
       'Complete your tenant settings configurations, such as default reply-to email addresses, default email logo, etc.',
     linkLabel: 'Go to Settings page',
     to: '/settings',
+    roles: [CstarRole.NOTIFY_OPERATIONS_ADMIN],
   },
   {
     flag: 'templateCreated',
@@ -41,6 +52,7 @@ const STEPS: TutorialStep[] = [
     description: 'Create the template that will be used for your notifications.',
     linkLabel: 'Create notification template',
     to: '/template-create',
+    roles: EDITOR_ROLES,
   },
   {
     flag: 'eventCreated',
@@ -49,6 +61,7 @@ const STEPS: TutorialStep[] = [
       'Create a notification event and configure your channels, recipients details and other settings to begin sending your notifications.',
     linkLabel: 'Create notification event',
     to: '/events/create',
+    roles: EDITOR_ROLES,
   },
 ]
 
@@ -57,19 +70,19 @@ const errorMessage = (error: unknown) =>
 
 /**
  * The tenant's "Set up your notifications" checklist, on the Homepage. Progress is shared by
- * everyone in the tenant. Read-only users are not shown it, as they cannot act on its steps.
+ * everyone in the tenant. Each user is shown only the steps their role can act on.
  */
 export const SetupTutorialCard: FC = () => {
   // null until the first fetch settles, so a dismissed checklist never flashes up
   const [tutorial, setTutorial] = useState<TenantTutorial | null>(null)
   const selectedTenant = useAppSelector((state) => state.tenant.selectedTenant)
-  const { canEdit } = useCstarRoles()
+  const { roles, hasTenantRole } = useCstarRoles()
   const eventsEnabled = useFeatureFlag('events', selectedTenant?.id)
 
   // Local state needs no reset on a tenant switch: Layout swaps the page for a spinner while
   // the new tenant's roles load, which unmounts this.
   useEffect(() => {
-    if (!selectedTenant || !canEdit) return
+    if (!selectedTenant || !hasTenantRole) return
 
     let active = true
     getTutorial()
@@ -83,13 +96,16 @@ export const SetupTutorialCard: FC = () => {
     return () => {
       active = false
     }
-  }, [selectedTenant, canEdit])
+  }, [selectedTenant, hasTenantRole])
 
-  if (!canEdit || !tutorial || tutorial.dismissed) return null
+  if (!hasTenantRole || !tutorial || tutorial.dismissed) return null
 
-  // Only steps still to do are listed; with none left there is nothing to show.
+  // Only the user's steps still to do are listed; with none left there is nothing to show.
   const steps = STEPS.filter(
-    (step) => !tutorial[step.flag] && (step.flag !== 'eventCreated' || eventsEnabled),
+    (step) =>
+      !tutorial[step.flag] &&
+      step.roles.some((role) => roles.includes(role)) &&
+      (step.flag !== 'eventCreated' || eventsEnabled),
   )
   if (steps.length === 0) return null
 

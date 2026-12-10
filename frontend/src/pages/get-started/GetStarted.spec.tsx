@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GetStarted from './GetStarted'
 import { completeTutorialSteps } from '@/api/tutorial.api'
 
-let canEdit = false
+let hasTenantRole = false
 let state: any
 
 vi.mock('@/redux/hooks', () => ({
@@ -12,7 +12,7 @@ vi.mock('@/redux/hooks', () => ({
 }))
 
 vi.mock('@/hooks/useCstarRoles', () => ({
-  useCstarRoles: () => ({ canEdit }),
+  useCstarRoles: () => ({ hasTenantRole }),
 }))
 
 vi.mock('@/api/tutorial.api', () => ({
@@ -26,7 +26,7 @@ vi.mock('@tanstack/react-router', () => ({
 describe('GetStarted page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    canEdit = false
+    hasTenantRole = false
     state = { tenant: { selectedTenant: { id: 'tenant-1', name: 'Tenant One' } } }
   })
 
@@ -75,14 +75,14 @@ describe('GetStarted page', () => {
     expect(screen.queryByText('Need step-by-step instructions?')).not.toBeInTheDocument()
   })
 
-  it("completes the Homepage checklist's Get Started step for an editor", () => {
-    canEdit = true
+  it("completes the Homepage checklist's Get Started step for anyone in the tenant", () => {
+    hasTenantRole = true
     render(<GetStarted />)
 
     expect(completeTutorialSteps).toHaveBeenCalledWith({ getStartedVisited: true })
   })
 
-  it('leaves the checklist alone for a read-only user', () => {
+  it('leaves the checklist alone for a user with no role in the tenant', () => {
     render(<GetStarted />)
 
     expect(completeTutorialSteps).not.toHaveBeenCalled()

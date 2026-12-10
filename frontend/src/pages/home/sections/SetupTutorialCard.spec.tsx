@@ -5,9 +5,10 @@ import { SetupTutorialCard } from './SetupTutorialCard'
 import { completeTutorialSteps, getTutorial } from '@/api/tutorial.api'
 import type { TenantTutorial } from '@/api/tutorial.api'
 import { showErrorToast } from '@/redux/utils/toastUtils'
+import { CstarRole } from '@/enum/cstar-role.enum'
 
 let state: any
-let canEdit = true
+let roles: CstarRole[] = [CstarRole.NOTIFY_OPERATIONS_ADMIN]
 let eventsEnabled = true
 
 vi.mock('@/redux/hooks', () => ({
@@ -24,7 +25,7 @@ vi.mock('@/redux/utils/toastUtils', () => ({
 }))
 
 vi.mock('@/hooks/useCstarRoles', () => ({
-  useCstarRoles: () => ({ canEdit }),
+  useCstarRoles: () => ({ roles, hasTenantRole: roles.length > 0 }),
 }))
 
 vi.mock('@/config/featureFlags/useFeatureFlag', () => ({
@@ -46,7 +47,7 @@ const nothingDone: TenantTutorial = {
 describe('SetupTutorialCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    canEdit = true
+    roles = [CstarRole.NOTIFY_OPERATIONS_ADMIN]
     eventsEnabled = true
     state = { tenant: { selectedTenant: { id: 'tenant-1', name: 'Tenant 1' } } }
     vi.mocked(getTutorial).mockResolvedValue(nothingDone)
@@ -158,8 +159,53 @@ describe('SetupTutorialCard', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('is not shown or fetched for a read-only user', () => {
-    canEdit = false
+  const stepNames = () =>
+    Array.from(document.querySelectorAll('.tutorial-card__step-title'), (el) => el.textContent)
+
+  it('shows an operations admin all four steps', async () => {
+    render(<SetupTutorialCard />)
+
+    await screen.findByRole('checkbox', { name: 'Create an event' })
+    expect(stepNames()).toEqual([
+      'Review the Get Started page',
+      'Set up your tenant',
+      'Create a template',
+      'Create an event',
+    ])
+  })
+
+  it('shows a template editor every step but tenant setup', async () => {
+    roles = [CstarRole.NOTIFY_TEMPLATE_EDITOR]
+    render(<SetupTutorialCard />)
+
+    await screen.findByRole('checkbox', { name: 'Create an event' })
+    expect(stepNames()).toEqual([
+      'Review the Get Started page',
+      'Create a template',
+      'Create an event',
+    ])
+  })
+
+  it('shows a viewer only the Get Started step, and lets them dismiss', async () => {
+    roles = [CstarRole.NOTIFY_VIEWER]
+    render(<SetupTutorialCard />)
+
+    await screen.findByRole('checkbox', { name: 'Review the Get Started page' })
+    expect(stepNames()).toEqual(['Review the Get Started page'])
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+  })
+
+  it("hides the checklist from a viewer once they've reviewed Get Started", async () => {
+    roles = [CstarRole.NOTIFY_VIEWER]
+    vi.mocked(getTutorial).mockResolvedValue({ ...nothingDone, getStartedVisited: true })
+    const { container } = render(<SetupTutorialCard />)
+
+    await waitFor(() => expect(getTutorial).toHaveBeenCalled())
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('is not shown or fetched for a user with no role in the tenant', () => {
+    roles = []
     const { container } = render(<SetupTutorialCard />)
 
     expect(container).toBeEmptyDOMElement()

@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { ForbiddenException } from '@nestjs/common'
 import { plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
 import { TenantTutorialController } from './tenant-tutorial.controller'
@@ -18,8 +19,10 @@ describe('TenantTutorialController', () => {
   }
   const service = { get: vi.fn(), markComplete: vi.fn() }
   const controller = new TenantTutorialController(service as unknown as TenantTutorialService)
-  // NotifyFrontendRoleGuard attaches the selected tenant and the user's guid to the request.
-  const req = { tenant: { id: 't-1' }, userGuid: 'user-guid' } as never
+  // NotifyFrontendRoleGuard attaches the selected tenant, the user's guid and CSTAR roles.
+  const requestAs = (...cstarRoles: CstarRole[]) =>
+    ({ tenant: { id: 't-1' }, userGuid: 'user-guid', cstarRoles }) as never
+  const req = requestAs(CstarRole.NOTIFY_OPERATIONS_ADMIN)
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -43,10 +46,46 @@ describe('TenantTutorialController', () => {
     )
   })
 
-  it('is limited to template editors and operations admins', () => {
-    const editors = [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN]
-    expect(Reflect.getMetadata(ROLES_KEY, controller.getTutorial)).toEqual(editors)
-    expect(Reflect.getMetadata(ROLES_KEY, controller.updateTutorial)).toEqual(editors)
+  it('is open to every tenant role', () => {
+    const roles = [
+      CstarRole.NOTIFY_VIEWER,
+      CstarRole.NOTIFY_TEMPLATE_EDITOR,
+      CstarRole.NOTIFY_OPERATIONS_ADMIN,
+    ]
+    expect(Reflect.getMetadata(ROLES_KEY, controller.getTutorial)).toEqual(roles)
+    expect(Reflect.getMetadata(ROLES_KEY, controller.updateTutorial)).toEqual(roles)
+  })
+
+  it('lets a viewer review Get Started and dismiss, but nothing else', async () => {
+    const viewer = requestAs(CstarRole.NOTIFY_VIEWER)
+    await controller.updateTutorial(viewer, { getStartedVisited: true, dismissed: true })
+    expect(service.markComplete).toHaveBeenCalledWith(
+      't-1',
+      ['getStartedVisited', 'dismissed'],
+      'user-guid',
+    )
+
+    for (const flag of ['tenantSettingsVisited', 'templateCreated', 'eventCreated']) {
+      await expect(controller.updateTutorial(viewer, { [flag]: true })).rejects.toThrow(
+        ForbiddenException,
+      )
+    }
+    expect(service.markComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets a template editor complete the template and event steps, but not settings', async () => {
+    const editor = requestAs(CstarRole.NOTIFY_TEMPLATE_EDITOR)
+    await controller.updateTutorial(editor, { templateCreated: true, eventCreated: true })
+    expect(service.markComplete).toHaveBeenCalledWith(
+      't-1',
+      ['templateCreated', 'eventCreated'],
+      'user-guid',
+    )
+
+    await expect(
+      controller.updateTutorial(editor, { tenantSettingsVisited: true }),
+    ).rejects.toThrow(ForbiddenException)
+    expect(service.markComplete).toHaveBeenCalledTimes(1)
   })
 
   describe('UpdateTenantTutorialDto', () => {

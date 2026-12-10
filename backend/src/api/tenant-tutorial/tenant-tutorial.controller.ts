@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Patch, Req, Request, UseGuards, Version } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Patch,
+  Req,
+  Request,
+  UseGuards,
+  Version,
+} from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiExcludeController,
@@ -14,10 +24,26 @@ import { TenantTutorialDto, UpdateTenantTutorialDto } from './schemas/tenant-tut
 import type { TutorialFlag } from './schemas/tenant-tutorial.dto'
 import { TenantTutorialService } from './tenant-tutorial.service'
 
+/** The roles that are shown each flag's step, and so may set it */
+const FLAG_ROLES: Record<TutorialFlag, CstarRole[]> = {
+  getStartedVisited: [
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  ],
+  tenantSettingsVisited: [CstarRole.NOTIFY_OPERATIONS_ADMIN],
+  templateCreated: [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN],
+  eventCreated: [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN],
+  dismissed: [
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  ],
+}
+
 /**
- * The Homepage setup checklist, shared by everyone in the tenant.
- *
- * Viewers are not shown the checklist, so only roles that can act on its steps may use it.
+ * The Homepage setup checklist, shared by everyone in the tenant. Each role is shown only the
+ * steps it can act on (see FLAG_ROLES), and may only mark those complete.
  */
 @ApiTags('tutorial')
 // Not part of the service API; kept out of the published spec.
@@ -30,7 +56,11 @@ export class TenantTutorialController {
 
   @Version('1')
   @Get()
-  @Roles(CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN)
+  @Roles(
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  )
   @ApiOperation({ summary: "Get the authenticated tenant's setup checklist progress" })
   @ApiOkResponse({ type: TenantTutorialDto })
   getTutorial(@Req() req: Request): Promise<TenantTutorialDto> {
@@ -40,10 +70,14 @@ export class TenantTutorialController {
 
   @Version('1')
   @Patch()
-  @Roles(CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN)
+  @Roles(
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  )
   @ApiOperation({ summary: 'Mark setup checklist steps complete, or dismiss the checklist' })
   @ApiOkResponse({ type: TenantTutorialDto })
-  updateTutorial(
+  async updateTutorial(
     @Req() req: Request,
     @Body() dto: UpdateTenantTutorialDto,
   ): Promise<TenantTutorialDto> {
@@ -52,6 +86,14 @@ export class TenantTutorialController {
     const flags = Object.keys(dto).filter(
       (key) => dto[key as TutorialFlag] === true,
     ) as TutorialFlag[]
+    // NotifyFrontendRoleGuard attaches the user's CSTAR roles for the selected tenant
+    const roles = ((req as any).cstarRoles ?? []) as string[]
+    const notAllowed = flags.filter(
+      (flag) => !FLAG_ROLES[flag].some((role) => roles.includes(role)),
+    )
+    if (notAllowed.length > 0) {
+      throw new ForbiddenException(`Your role cannot complete: ${notAllowed.join(', ')}`)
+    }
     return this.tenantTutorialService.markComplete(tenant.id, flags, userGuid)
   }
 }

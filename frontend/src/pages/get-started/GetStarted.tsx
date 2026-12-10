@@ -77,15 +77,15 @@ const PanelBody: FC<{ children: ReactNode }> = ({ children }) => (
 
 const GetStarted: FC = () => {
   const tenantId = useAppSelector((state) => state.tenant.selectedTenant?.id)
-  const { canEdit } = useCstarRoles()
+  const { hasTenantRole } = useCstarRoles()
   const [showDocsAlert, setShowDocsAlert] = useState(true)
 
-  // Visiting completes the Homepage checklist's "Review the Get Started page" step. Viewers are
-  // not shown the checklist. A failure is ignored: the step can still be ticked by hand.
+  // Visiting completes the Homepage checklist's "Review the Get Started page" step, which every
+  // role is shown. A failure is ignored: the step can still be ticked by hand.
   useEffect(() => {
-    if (!tenantId || !canEdit) return
+    if (!tenantId || !hasTenantRole) return
     completeTutorialSteps({ getStartedVisited: true }).catch(() => {})
-  }, [tenantId, canEdit])
+  }, [tenantId, hasTenantRole])
 
   return (
     <div className="page get-started">
