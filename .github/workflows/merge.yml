@@ -196,6 +196,10 @@ jobs:
     name: Promote Images to PROD
     needs: [deploy-test]
     runs-on: ubuntu-24.04
+    # Gated: this moves the :prod tag, so PROD pulls this code on any restart,
+    # eviction or scale-up, with or without a deploy. The gate has to be here,
+    # not only on the later deploy jobs.
+    environment: PROD
     strategy:
       matrix:
         package: [backend, frontend, migrations]
