@@ -56,8 +56,10 @@ jobs:
   cleanup_gateway:
     name: Delete PR API Gateway Config
     runs-on: ubuntu-24.04
+    # One group per QUALIFIER: a pending job is evicted when a newer one queues
+    # into the same group, which cancelled the PROD release gate (CCP-6560).
     concurrency:
-      group: gateway-config-apply
+      group: gateway-config-apply-dev
       cancel-in-progress: false  # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7

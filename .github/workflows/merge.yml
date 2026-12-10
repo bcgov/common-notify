@@ -80,9 +80,11 @@ jobs:
     name: Apply DEV Gateway Config
     needs: [import]
     runs-on: ubuntu-24.04
+    # One group per QUALIFIER: a pending job is evicted when a newer one queues
+    # into the same group, which cancelled the PROD release gate (CCP-6560).
     concurrency:
-      group: gateway-config-apply
-      cancel-in-progress: false # Queue instead of canceling
+      group: gateway-config-apply-dev
+      cancel-in-progress: false  # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7
       - name: Generate DEV gateway configuration
@@ -156,9 +158,11 @@ jobs:
     needs: [deploy-dev]
     runs-on: ubuntu-24.04
     environment: TEST  # Requires approval if TEST environment protection is enabled
+    # One group per QUALIFIER: a pending job is evicted when a newer one queues
+    # into the same group, which cancelled the PROD release gate (CCP-6560).
     concurrency:
-      group: gateway-config-apply
-      cancel-in-progress: false # Queue instead of canceling
+      group: gateway-config-apply-test
+      cancel-in-progress: false  # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7
       - name: Generate TEST gateway configuration
@@ -215,9 +219,11 @@ jobs:
     needs: [promote-test]
     runs-on: ubuntu-24.04
     environment: PROD  # Requires approval if PROD environment protection is enabled
+    # One group per QUALIFIER: a pending job is evicted when a newer one queues
+    # into the same group, which cancelled the PROD release gate (CCP-6560).
     concurrency:
-      group: gateway-config-apply
-      cancel-in-progress: false # Queue instead of canceling
+      group: gateway-config-apply-prod
+      cancel-in-progress: false  # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7
       - name: Generate PROD gateway configuration

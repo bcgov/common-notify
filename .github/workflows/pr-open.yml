@@ -60,9 +60,11 @@ jobs:
     name: Apply PR API Gateway Config
     needs: [import]
     runs-on: ubuntu-24.04
+    # One group per QUALIFIER: a pending job is evicted when a newer one queues
+    # into the same group, which cancelled the PROD release gate (CCP-6560).
     concurrency:
-      group: gateway-config-apply
-      cancel-in-progress: false # Queue instead of canceling
+      group: gateway-config-apply-dev
+      cancel-in-progress: false  # Queue instead of canceling
     steps:
       - uses: actions/checkout@v7
 
