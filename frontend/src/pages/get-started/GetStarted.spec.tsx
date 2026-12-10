@@ -54,6 +54,18 @@ describe('GetStarted page', () => {
     )
   })
 
+  it('links to the tech docs in a new tab, without opener access', () => {
+    render(<GetStarted />)
+
+    const link = screen.getByRole('link', { name: 'Open tech doc' })
+    expect(link).toHaveAttribute(
+      'href',
+      'https://developer.gov.bc.ca/docs/default/component/notify/README_REPO/',
+    )
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
   it('closes the tech docs alert', async () => {
     render(<GetStarted />)
 

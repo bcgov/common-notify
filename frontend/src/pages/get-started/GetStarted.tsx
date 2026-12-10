@@ -4,8 +4,8 @@ import { Link } from '@tanstack/react-router'
 import {
   Accordion,
   AccordionGroup,
-  Button,
   InlineAlert,
+  Link as BcdsLink,
   Separator,
 } from '@bcgov/design-system-react-components'
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined'
@@ -102,17 +102,16 @@ const GetStarted: FC = () => {
           isCloseable
           onClose={() => setShowDocsAlert(false)}
           buttons={
-            <Button
-              variant="secondary"
+            <BcdsLink
+              href={TECH_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              isButton
+              buttonVariant="secondary"
               size="small"
-              // A features string such as 'noopener' would open a popup window, not a tab
-              onPress={() => {
-                const tab = window.open(TECH_DOCS_URL, '_blank')
-                if (tab) tab.opener = null
-              }}
             >
               Open tech doc
-            </Button>
+            </BcdsLink>
           }
         />
       )}
