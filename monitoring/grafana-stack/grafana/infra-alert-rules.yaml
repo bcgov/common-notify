@@ -541,6 +541,172 @@ groups:
           summary: "Redis unavailable: {{ $labels.namespace }}"
           description: "Only {{ printf \"%.0f\" $values.A.Value }} of 3 Redis pods ready in {{ $labels.namespace }} for 3+ minutes. Sentinel quorum is 2, so below that no replica can be promoted: if the surviving pod is not the master it is read-only, and if it is the master it cannot be replaced. Either way writes are failing or one loss away from failing."
 
+
+  # =========================================================================
+  # AWS SMS CREDENTIAL SYNC — a silent failure with a hard deadline
+  #
+  # charts/app/templates/aws-sms-credentials-sync.yaml runs a CronJob
+  # ("17 */6 * * *", so four times a day) that copies the SMS IAM user's current
+  # access key out of Parameter Store into the aws-sms-credentials Secret. The
+  # IAM User Service rotates that key every two days and deletes the old one two
+  # days later. Nothing in the app notices the sync stopping: the backend keeps
+  # using the key it already has, SMS keeps sending, and then roughly two days
+  # later the key is deleted and every send fails at once. Re-seeding the Secret
+  # after that is a manual job.
+  #
+  # kube_cronjob_* and kube_job_* are NOT available here — the per-namespace
+  # kube-state-metrics runs with only the pods/deployments/replicasets/
+  # statefulsets collectors (values-kube-state-metrics.yaml), because tenants
+  # cannot create cluster-scoped RBAC. So Job state is derived from pod metrics
+  # via kube_pod_owner, the same way BackupJobFailed does it.
+  #
+  # ALERTING ON THE OUTCOME, NOT ON A FAILED RUN: a single failed or skipped run
+  # costs nothing, because the next one four to six hours later fixes it. What
+  # matters is how long it has been since a run SUCCEEDED. That one measure also
+  # covers the cases a job-failure alert misses entirely — a suspended CronJob,
+  # a schedule that stopped firing, pods that never get created because of quota
+  # or an image pull failure.
+  # =========================================================================
+  - orgId: 1
+    name: aws-sms-credentials
+    folder: Common Notify Infra
+    interval: 1m
+    rules:
+      - uid: cn-aws-sms-sync-stale
+        title: AwsSmsCredentialsSyncStale
+        condition: C
+        noDataState: OK
+        execErrState: Alerting
+        # The measure moves over hours, so this only has to outlast a bad scrape.
+        for: 15m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              # Hours since the newest sync pod that reached Succeeded, per namespace.
+              #
+              # Every operand is pre-aggregated to exactly {namespace, pod} so the
+              # joins stay one-to-one and the result's label set is predictable.
+              # kube_pod_created is used rather than kube_pod_completion_time
+              # because phase and created are the two pod metrics already proven
+              # present in this deployment, and this job finishes in seconds.
+              #
+              # The second half of the expression covers "runs happen but none
+              # succeed": with no Succeeded pod the first half returns no series
+              # at all, which noDataState: OK would read as healthy. 999 hours is
+              # the stand-in for "never", and the description says so.
+              expr: |
+                (
+                  time()
+                  - max by (namespace) (
+                      max by (namespace, pod) (
+                        kube_pod_created{namespace=~"f6bc3f-(test|prod)"}
+                      )
+                      * on (namespace, pod)
+                        max by (namespace, pod) (
+                          kube_pod_status_phase{
+                            namespace=~"f6bc3f-(test|prod)",
+                            phase="Succeeded"
+                          } == 1
+                        )
+                      * on (namespace, pod)
+                        max by (namespace, pod) (
+                          kube_pod_owner{
+                            namespace=~"f6bc3f-(test|prod)",
+                            owner_kind="Job",
+                            owner_name=~"common-notify-(test|prod)-aws-sms-credentials-sync-.*"
+                          }
+                        )
+                    )
+                ) / 3600
+                or
+                clamp_max(
+                  count by (namespace) (
+                    kube_pod_owner{
+                      namespace=~"f6bc3f-(test|prod)",
+                      owner_kind="Job",
+                      owner_name=~"common-notify-(test|prod)-aws-sms-credentials-sync-.*"
+                    }
+                  ),
+                  1
+                ) * 999
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              # 13h is two consecutive missed runs on a six-hour schedule, so one
+              # transient failure stays quiet. It still leaves about 35 hours
+              # before the old key is deleted.
+              conditions:
+                - evaluator: { type: gt, params: [13] }
+              refId: C
+        labels:
+          severity: warning
+          service: common-notify
+          component: aws-sms
+        annotations:
+          short: "{{ $labels.namespace }} AWS SMS key not synced for {{ printf \"%.0f\" $values.A.Value }}h"
+          summary: "AWS SMS credential sync stale: {{ $labels.namespace }}"
+          description: "No aws-sms-credentials-sync job has succeeded in {{ $labels.namespace }} for {{ printf \"%.0f\" $values.A.Value }} hours (a value near 999 means none has EVER succeeded within the retained history). The Secret still holds a working key for now, so SMS is still sending, but the IAM User Service deletes the previous key about two days after rotating it — once that happens every SMS send fails and the Secret has to be re-seeded by hand from /iam_users/notify-sms-<env>_keys. Check `oc get cronjob -n {{ $labels.namespace }} | grep aws-sms` for SUSPEND and LAST SCHEDULE, then the most recent job's pod logs."
+
+      - uid: cn-aws-sms-sync-missing
+        title: AwsSmsCredentialsSyncMissing
+        condition: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 15m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 86400, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              # If the CronJob is deleted, its jobs and pods are garbage-collected,
+              # every series above disappears, and the stale rule goes NoData —
+              # which noDataState: OK reads as healthy. absent_over_time is the
+              # only thing that can see a sync that stopped existing rather than
+              # one that stopped working. A full 24h with no sync pod at all is
+              # six missed runs, so this cannot fire on normal history pruning.
+              expr: |
+                absent_over_time(
+                  kube_pod_owner{
+                    namespace="f6bc3f-test",
+                    owner_kind="Job",
+                    owner_name=~"common-notify-test-aws-sms-credentials-sync-.*"
+                  }[24h]
+                )
+                or
+                absent_over_time(
+                  kube_pod_owner{
+                    namespace="f6bc3f-prod",
+                    owner_kind="Job",
+                    owner_name=~"common-notify-prod-aws-sms-credentials-sync-.*"
+                  }[24h]
+                )
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+              refId: C
+        labels:
+          severity: critical
+          service: common-notify
+          component: aws-sms
+        annotations:
+          short: "{{ $labels.namespace }} has no AWS SMS credential sync at all"
+          summary: "AWS SMS credential sync missing: {{ $labels.namespace }}"
+          description: "No aws-sms-credentials-sync job pod has existed in {{ $labels.namespace }} for 24 hours, so the CronJob is not merely failing — it is gone, suspended before its pods were pruned, or was never installed (backend.awsSms.credentialsSync.enabled). AwsSmsCredentialsSyncStale cannot see this case, because with no pods there is nothing left to measure. SMS sending will fail within roughly two days of the last successful sync."
+
   # =========================================================================
   # RESOURCE USAGE — reads the PLATFORM monitoring stack, not our Prometheus
   #
