@@ -264,6 +264,26 @@ spec:
                 secretKeyRef:
                   name: app-api-secrets
                   key: NOTIFY_CLIENT_ID
+            {{- if .Values.cstarMcp.enabled }}
+            - name: CSTAR_MCP_URL
+              value: "http://{{ .Release.Name }}-cstar-mcp:3101/mcp"
+            - name: CSTAR_MCP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cstarMcp.secretName }}
+                  key: MCP_API_KEY
+                  optional: true
+            {{- end }}
+            {{- if .Values.mcpConsole.enabled }}
+            - name: MCP_CONSOLE_URL
+              value: "http://{{ .Release.Name }}-mcp-console:4444"
+            # Rotated by mcp-console-token.yaml; read the files per request rather than caching them.
+            # Runtime: list and call tools for a tenant. Admin: manage servers and tools (NOTIFY_ADMIN only).
+            - name: MCP_CONSOLE_RUNTIME_TOKEN_FILE
+              value: /run/secrets/mcp-console/runtime/token
+            - name: MCP_CONSOLE_ADMIN_TOKEN_FILE
+              value: /run/secrets/mcp-console/admin/token
+            {{- end }}
             - name: CSTAR_API_URL
               valueFrom:
                 secretKeyRef:
@@ -327,6 +347,15 @@ spec:
             - name: aws-sms-credentials
               mountPath: /run/secrets/aws-sms
               readOnly: true
+            {{- if .Values.mcpConsole.enabled }}
+            # Mounted whole, never with subPath, so a rotated token appears without a restart.
+            - name: mcp-console-runtime-token
+              mountPath: /run/secrets/mcp-console/runtime
+              readOnly: true
+            - name: mcp-console-admin-token
+              mountPath: /run/secrets/mcp-console/admin
+              readOnly: true
+            {{- end }}
       volumes:
         - name: email-logo-seed-assets
           emptyDir: {}
@@ -335,6 +364,17 @@ spec:
           secret:
             secretName: {{ .Values.backend.awsSms.credentialsSecret | quote }}
             optional: true
+        {{- if .Values.mcpConsole.enabled }}
+        # Empty until the rotation job's first run; the token files are absent until then.
+        - name: mcp-console-runtime-token
+          secret:
+            secretName: "{{ .Release.Name }}-mcp-console-token-runtime"
+            optional: true
+        - name: mcp-console-admin-token
+          secret:
+            secretName: "{{ .Release.Name }}-mcp-console-token-admin"
+            optional: true
+        {{- end }}
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

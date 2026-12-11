@@ -68,3 +68,45 @@ frontend:
   #-- have no data for this environment.
   promtail:
     enabled: true
+
+# Adapter image follows the release tag through the existing build/import/promotion pipeline.
+cstarMcp:
+  enabled: true
+  image: "" # Optional override; defaults to <global.registry>/<global.repository>/notify-cstar-mcp:<global.tag>.
+  secretName: cstar-mcp-secrets
+  replicaCount: 2
+  deploymentStrategy: RollingUpdate
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+# MCP console (IBM ContextForge): MCP server registry, encrypted server credentials
+# and tool calls. Database user/db 'mcp-console' is defined in charts/crunchy/values*.yml.
+mcpConsole:
+  enabled: true
+  image: ghcr.io/ibm/mcp-context-forge:v1.1.2
+  # AUTH_ENCRYPTION_SECRET, JWT_SECRET_KEY, PLATFORM_ADMIN_PASSWORD, BASIC_AUTH_PASSWORD,
+  # DEFAULT_USER_PASSWORD. Passwords need 12+ characters with mixed character classes.
+  secretName: mcp-console-secrets
+  databaseUser: mcp-console
+  # Login identity only; ContextForge rejects reserved domains such as .local.
+  adminEmail: mcp-console-admin@gov.bc.ca
+  replicaCount: 2
+  deploymentStrategy: RollingUpdate
+  workers: 2
+  # OpenShift Silver service network, where in-cluster MCP servers resolve.
+  ssrfAllowedNetworks: ["10.98.0.0/16"]
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: 1000m, memory: 1Gi }
+  # Notify backend's API token for the console (templates/mcp-console-token.yaml).
+  tokenRotation:
+    # Most runs only confirm the current token is accepted.
+    schedule: "*/30 * * * *"
+    expiresInDays: 30
+    # Replace well before expiry; the previous token stays valid until a later rotation revokes it.
+    rotateAfterDays: 20
+    keepTokens: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
