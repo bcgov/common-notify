@@ -1,4 +1,3 @@
--- Upload and verify all 38 logos/2026-11/ objects BEFORE deploying this migration.
 -- Historical migrations and S3 objects are untouched.
 BEGIN;
 
