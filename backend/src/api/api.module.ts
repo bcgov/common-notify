@@ -12,6 +12,7 @@ import { TenantRequestsModule } from './tenant-requests/tenant-requests.module'
 import { EventsModule } from './events/events.module'
 import { SafelistModule } from './safelist/safelist.module'
 import { EmailLogoModule } from './email-logo/email-logo.module'
+import { TenantTutorialModule } from './tenant-tutorial/tenant-tutorial.module'
 
 /**
  * API Module
@@ -42,6 +43,7 @@ import { EmailLogoModule } from './email-logo/email-logo.module'
     EventsModule,
     SafelistModule,
     EmailLogoModule,
+    TenantTutorialModule,
   ],
   exports: [
     NotifyModule,
@@ -57,6 +59,7 @@ import { EmailLogoModule } from './email-logo/email-logo.module'
     EventsModule,
     SafelistModule,
     EmailLogoModule,
+    TenantTutorialModule,
   ],
 })
 export class ApiModule {}

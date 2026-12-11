@@ -7,6 +7,7 @@ import { CstarRole } from '../../enum/cstar-role.enum'
 import { TenantSettingsController } from './tenant-settings.controller'
 import { TenantSettingsService } from './tenant-settings.service'
 import { EmailLogoService } from '../email-logo/email-logo.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 
 describe('TenantSettingsController', () => {
   let controller: TenantSettingsController
@@ -17,6 +18,7 @@ describe('TenantSettingsController', () => {
     upsertEmailSettings: vi.fn(),
     upsertSmsSettings: vi.fn(),
   }
+  const mockTenantTutorialService = { recordStep: vi.fn() }
   const mockEmailLogoService = {
     findApproved: vi.fn(),
     buildPublicImageUrl: vi.fn(),
@@ -28,6 +30,7 @@ describe('TenantSettingsController', () => {
       providers: [
         { provide: TenantSettingsService, useValue: mockService },
         { provide: EmailLogoService, useValue: mockEmailLogoService },
+        { provide: TenantTutorialService, useValue: mockTenantTutorialService },
       ],
     })
       .overrideGuard(NotifyFrontendRoleGuard)
@@ -136,6 +139,11 @@ describe('TenantSettingsController', () => {
       ),
     ).resolves.toBe(settings)
     expect(mockService.upsert).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
+    expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
+      'tenant-1',
+      'tenantSettingsVisited',
+      'user-1',
+    )
   })
 
   it('uses the resolved tenant and user for the SMS PATCH', async () => {
@@ -151,6 +159,11 @@ describe('TenantSettingsController', () => {
       controller.updateSmsSettings({ tenant: { id: 'tenant-1' }, userGuid: 'user-1' } as any, dto),
     ).resolves.toBe(settings)
     expect(mockService.upsertSmsSettings).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
+    expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
+      'tenant-1',
+      'tenantSettingsVisited',
+      'user-1',
+    )
   })
 
   it('uses the resolved tenant and user for the email PATCH', async () => {
@@ -170,6 +183,23 @@ describe('TenantSettingsController', () => {
       ),
     ).resolves.toBe(settings)
     expect(mockService.upsertEmailSettings).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
+    expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
+      'tenant-1',
+      'tenantSettingsVisited',
+      'user-1',
+    )
+  })
+
+  it('does not complete the checklist step when the save fails', async () => {
+    mockService.upsert.mockRejectedValue(new Error('db down'))
+
+    await expect(
+      controller.updateTenantSettings({ tenant: { id: 'tenant-1' }, userGuid: 'user-1' } as any, {
+        alertEmail: null,
+        defaultSenderEmail: 'noreply',
+      }),
+    ).rejects.toThrow('db down')
+    expect(mockTenantTutorialService.recordStep).not.toHaveBeenCalled()
   })
 
   it('retains the tenant-aware frontend guard', () => {
