@@ -3,6 +3,11 @@
 .get-started {
   color: $dark-text;
 
+  // Links styled as buttons (e.g. "Open tech doc") shouldn't pick up the link underline
+  a.bcds-react-aria-Button {
+    text-decoration: none;
+  }
+
   p,
   ul,
   h3 {
