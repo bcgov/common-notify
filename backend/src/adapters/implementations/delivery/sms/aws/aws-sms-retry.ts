@@ -1,4 +1,5 @@
 import type { PinpointSMSVoiceV2ClientConfig } from '@aws-sdk/client-pinpoint-sms-voice-v2'
+import { randomInt } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 type RetryStrategyV2 = Extract<
@@ -27,8 +28,8 @@ const tokenFor = (retryCount: number): RetryToken => ({
  * slot from under a paced send, and gets that one throttled too.
  */
 export class AwsSmsRetryStrategy implements RetryStrategyV2 {
-  async acquireInitialRetryToken(): Promise<RetryToken> {
-    return tokenFor(0)
+  acquireInitialRetryToken(): Promise<RetryToken> {
+    return Promise.resolve(tokenFor(0))
   }
 
   async refreshRetryTokenForRetry(token: RetryToken, info: RetryErrorInfo): Promise<RetryToken> {
@@ -38,9 +39,11 @@ export class AwsSmsRetryStrategy implements RetryStrategyV2 {
       throw new Error('No retry')
     }
     // Full jitter, as the SDK does.
-    await sleep(Math.random() * Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** retryCount))
+    await sleep(randomInt(Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** retryCount) + 1))
     return tokenFor(retryCount)
   }
 
-  recordSuccess(): void {}
+  recordSuccess(): void {
+    // No retry quota to refill: unlike the SDK's standard strategy, this one keeps no token bucket.
+  }
 }
