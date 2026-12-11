@@ -8,6 +8,6 @@ COPY ./assets /flyway/assets
 RUN adduser -D app
 USER app
 
-# Health check and startup
-HEALTHCHECK CMD info
+# No HEALTHCHECK: this runs once and exits, so it has no steady state to report. The old
+# `CMD info` was shell form, and busybox has no `info`.
 CMD ["info", "migrate"] 
