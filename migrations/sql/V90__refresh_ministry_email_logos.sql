@@ -1,5 +1,5 @@
 -- Upload and verify all 38 logos/2026-11/ objects BEFORE deploying this migration.
--- See docs/ministry-logo-rollout.md. Historical migrations and S3 objects are untouched.
+-- Historical migrations and S3 objects are untouched.
 BEGIN;
 
 ALTER TABLE notify.email_logo
