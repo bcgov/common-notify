@@ -15,6 +15,7 @@ export class EmailLogoRepository {
       where: {
         statusCode: 'APPROVED',
         isDeleted: false,
+        isSelectable: true,
       },
     })
   }
