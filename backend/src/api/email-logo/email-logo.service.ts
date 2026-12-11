@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config'
 import { EmailLogo } from '../tenant-settings/entities/email-logo.entity'
 import { EmailLogoRepository } from './email-logo.repository'
 import { trimChar, trimCharEnd } from '../../common/utils/trim-char'
+import { EMAIL_LOGO_REVISION } from './email-logo.constants'
 
 @Injectable()
 export class EmailLogoService {
@@ -37,11 +38,11 @@ export class EmailLogoService {
     const configuredPrefix = this.configService.get<string>('emailLogo.publicPathPrefix') || ''
     const pathPrefix = configuredPrefix ? `/${trimChar(configuredPrefix, '/')}` : ''
 
-    return `${baseUrl}${pathPrefix}/logos/${encodeURIComponent(id)}/image`
+    return `${baseUrl}${pathPrefix}/logos/${encodeURIComponent(id)}/image?revision=${EMAIL_LOGO_REVISION}`
   }
 
   /** The image URL for use inside an email, which serves the PNG rendition rather than the SVG. */
   buildEmailImageUrl(id: string): string {
-    return `${this.buildPublicImageUrl(id)}?format=email`
+    return `${this.buildPublicImageUrl(id)}&format=email`
   }
 }
