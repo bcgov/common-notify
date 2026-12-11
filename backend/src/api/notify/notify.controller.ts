@@ -756,7 +756,7 @@ export class NotifySimpleFrontendController {
 
 // Kept out of the published spec while events are experimental: the send and its preview are
 // live behind the EVENTS flag. Remove this when events are published.
-@ApiExcludeController()
+// @ApiExcludeController()
 @ApiTags('Send')
 @ApiSecurity('api-key')
 @Controller('notifyevent')
