@@ -7,13 +7,17 @@ import { WebhookJobPayload } from '../queue.types'
 import { QueueName } from '../../enum/queue-name.enum'
 import { NotificationRequestDto } from '../../api/notification/schemas/notification-request'
 import { WEBHOOK_JOB_OPTIONS } from '../job-options'
-import { buildRedisOptions } from '../redis-connection'
+import { createRedisClient } from '../redis-connection'
+import {
+  NOTIFICATION_CHANGED_PATTERN,
+  tenantIdFromChannel,
+} from '../../common/redis/notification-channel'
 
 /**
  * Webhook Trigger Service
  *
- * Listens to the same Redis pub/sub channel used by the SSE feature
- * (`notification:changed:{tenantId}`) and dispatches webhook delivery jobs
+ * Listens to the same Redis pub/sub channel used by the SSE feature, via the shared helpers in
+ * common/redis/notification-channel, and dispatches webhook delivery jobs
  * for any active webhook configurations that match the notification's
  * channel and status transition.
  *
@@ -48,18 +52,24 @@ export class WebhookTriggerService implements OnModuleInit, OnModuleDestroy {
       return
     }
 
-    this.subscriber = new Redis(buildRedisOptions(redisConfig) as never)
+    // createRedisClient, not a bare `new Redis`: without the error listener it attaches, an
+    // ioredis failure prints the raw error - which carries the AUTH command's arguments, i.e.
+    // the Redis password - to stderr. See common/redis/redis-error.util.
+    this.subscriber = createRedisClient(redisConfig, WebhookTriggerService.name)
 
-    this.subscriber.psubscribe('notification:changed:*', (err) => {
+    this.subscriber.psubscribe(NOTIFICATION_CHANGED_PATTERN, (err) => {
       if (err) {
-        this.logger.error('Failed to subscribe to notification:changed:* for webhook triggers', err)
+        this.logger.error(
+          `Failed to subscribe to ${NOTIFICATION_CHANGED_PATTERN} for webhook triggers`,
+          err,
+        )
       } else {
-        this.logger.log('WebhookTriggerService subscribed to notification:changed:* channel')
+        this.logger.log(`WebhookTriggerService subscribed to ${NOTIFICATION_CHANGED_PATTERN}`)
       }
     })
 
     this.subscriber.on('pmessage', (_pattern: string, channel: string, message: string) => {
-      const tenantId = channel.slice('notification:changed:'.length)
+      const tenantId = tenantIdFromChannel(channel)
       try {
         const notification = JSON.parse(message) as NotificationRequestDto
         // Fire-and-forget — errors are logged inside processNotificationChange

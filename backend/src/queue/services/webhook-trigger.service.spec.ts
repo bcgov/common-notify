@@ -4,6 +4,10 @@ import type { Queue } from 'bullmq'
 import { WebhookTriggerService } from './webhook-trigger.service'
 import { WebhookService } from '../../api/webhook/webhook.service'
 import { WebhookJobPayload } from '../queue.types'
+import {
+  NOTIFICATION_CHANGED_PATTERN,
+  notificationChangedChannel,
+} from '../../common/redis/notification-channel'
 
 const redisMock = vi.hoisted(() => ({
   psubscribe: vi.fn(),
@@ -36,8 +40,8 @@ describe('WebhookTriggerService', () => {
   const publish = async (tenantId: string, notification: Record<string, unknown>) => {
     const handler = redisMock.on.mock.calls.find(([event]) => event === 'pmessage')![1]
     handler(
-      'notification:changed:*',
-      `notification:changed:${tenantId}`,
+      NOTIFICATION_CHANGED_PATTERN,
+      notificationChangedChannel(tenantId),
       JSON.stringify(notification),
     )
     await vi.waitFor(() => expect(mockWebhookService.findActiveByTenant).toHaveBeenCalled())
