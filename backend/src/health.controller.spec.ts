@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { HealthController } from './health.controller'
 import { HealthCheckService, TypeOrmHealthIndicator } from '@nestjs/terminus'
+import { ProviderToken } from './enum/provider-token.enum'
 
 describe('HealthController', () => {
   let controller: HealthController
@@ -147,6 +148,106 @@ describe('HealthController', () => {
 
       expect(result).toEqual(expectedHealthStatus)
       expect(mockHealthCheckService.check).toHaveBeenCalled()
+    })
+  })
+
+  // CCP-6652: readiness has to fail when Redis is unreachable, while liveness must not - a
+  // Redis outage hits every pod at once, so failing liveness would restart the whole
+  // deployment instead of taking it out of rotation.
+  describe('ready (readiness)', () => {
+    const mockRedis = { ping: vi.fn() }
+
+    /** Builds the controller with a Redis client and runs the indicators `check` was given. */
+    const runIndicators = async (redis: unknown) => {
+      const module: TestingModule = await Test.createTestingModule({
+        controllers: [HealthController],
+        providers: [
+          { provide: HealthCheckService, useValue: mockHealthCheckService },
+          { provide: TypeOrmHealthIndicator, useValue: mockTypeOrmHealthIndicator },
+          { provide: ProviderToken.REDIS_CLIENT, useValue: redis },
+        ],
+      }).compile()
+      const withRedis = module.get<HealthController>(HealthController)
+
+      let indicators: Array<() => Promise<unknown>> = []
+      mockHealthCheckService.check.mockImplementation((checks: Array<() => Promise<unknown>>) => {
+        indicators = checks
+        return Promise.resolve({ status: 'ok' })
+      })
+      mockTypeOrmHealthIndicator.pingCheck.mockResolvedValue({ database: { status: 'up' } })
+
+      await withRedis.ready()
+      return indicators
+    }
+
+    it('reports redis up when PING answers', async () => {
+      mockRedis.ping.mockResolvedValue('PONG')
+      const [, redisCheck] = await runIndicators(mockRedis)
+
+      await expect(redisCheck()).resolves.toEqual({ redis: { status: 'up' } })
+      expect(mockRedis.ping).toHaveBeenCalled()
+    })
+
+    it('fails when PING rejects, so the pod leaves the Service endpoints', async () => {
+      mockRedis.ping.mockRejectedValue(new Error('ENOTFOUND common-notify-redis-master'))
+      const [, redisCheck] = await runIndicators(mockRedis)
+
+      await expect(redisCheck()).rejects.toThrow(/ENOTFOUND/)
+    })
+
+    it('fails when PING never answers, rather than hanging until the kubelet times out', async () => {
+      vi.useFakeTimers()
+      try {
+        mockRedis.ping.mockReturnValue(new Promise(() => {}))
+        const [, redisCheck] = await runIndicators(mockRedis)
+
+        const pending = redisCheck()
+        const assertion = expect(pending).rejects.toThrow(/did not answer within/)
+        await vi.advanceTimersByTimeAsync(1000)
+        await assertion
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('treats an absent Redis client as up, so local runs can still become ready', async () => {
+      const [, redisCheck] = await runIndicators(null)
+
+      await expect(redisCheck()).resolves.toEqual({
+        redis: { status: 'up', note: 'not configured' },
+      })
+    })
+
+    it('checks both the database and redis', async () => {
+      mockRedis.ping.mockResolvedValue('PONG')
+      const indicators = await runIndicators(mockRedis)
+      expect(indicators).toHaveLength(2)
+    })
+
+    it('liveness checks the database only, never redis', async () => {
+      mockRedis.ping.mockResolvedValue('PONG')
+      const module: TestingModule = await Test.createTestingModule({
+        controllers: [HealthController],
+        providers: [
+          { provide: HealthCheckService, useValue: mockHealthCheckService },
+          { provide: TypeOrmHealthIndicator, useValue: mockTypeOrmHealthIndicator },
+          { provide: ProviderToken.REDIS_CLIENT, useValue: mockRedis },
+        ],
+      }).compile()
+      const withRedis = module.get<HealthController>(HealthController)
+
+      let indicators: Array<() => Promise<unknown>> = []
+      mockHealthCheckService.check.mockImplementation((checks: Array<() => Promise<unknown>>) => {
+        indicators = checks
+        return Promise.resolve({ status: 'ok' })
+      })
+      mockTypeOrmHealthIndicator.pingCheck.mockResolvedValue({ database: { status: 'up' } })
+
+      await withRedis.check()
+
+      expect(indicators).toHaveLength(1)
+      await Promise.all(indicators.map((fn) => fn()))
+      expect(mockRedis.ping).not.toHaveBeenCalled()
     })
   })
 

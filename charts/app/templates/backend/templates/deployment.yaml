@@ -291,16 +291,23 @@ spec:
             timeoutSeconds: 2
             successThreshold: 1
             failureThreshold: 10
+          # Readiness checks Redis as well as the database, so a backend that cannot queue
+          # anything leaves the Service endpoints instead of taking traffic. Liveness below
+          # deliberately stays on /api/health: a Redis outage hits every pod at once, and
+          # restarting them all fixes nothing (CCP-6652).
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/ready
               port: http
               scheme: HTTP
             initialDelaySeconds: 5
             periodSeconds: 2
             timeoutSeconds: 2
             successThreshold: 1
-            failureThreshold: 30
+            # 5, not 30. The startupProbe already covers slow boots, so this threshold only
+            # sets steady-state tolerance: 30 meant a pod kept taking traffic for 60s after
+            # Redis went away, which defeats the point of checking it.
+            failureThreshold: 5
           livenessProbe:
             successThreshold: 1
             failureThreshold: 3
