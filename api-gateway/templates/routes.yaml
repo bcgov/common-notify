@@ -171,32 +171,6 @@ routes:
     path_handling: v0
     request_buffering: true
     response_buffering: true
-  - name: ${ROUTE_PREFIX}notify-event-preview
-    tags: [${CONFIG_TAG}]
-    hosts:
-      - ${GATEWAY_HOSTNAME}
-    paths:
-      - ${PATH_PREFIX}/api/v1/notifyevent/preview
-    methods:
-      - POST
-    strip_path: true
-    https_redirect_status_code: 426
-    path_handling: v0
-    request_buffering: true
-    response_buffering: true
-  - name: ${ROUTE_PREFIX}notify-event-types
-    tags: [${CONFIG_TAG}]
-    hosts:
-      - ${GATEWAY_HOSTNAME}
-    paths:
-      - ${PATH_PREFIX}/api/v1/notifyevent/types
-    methods:
-      - GET
-    strip_path: true
-    https_redirect_status_code: 426
-    path_handling: v0
-    request_buffering: true
-    response_buffering: true
   - name: ${ROUTE_PREFIX}notify-callbacks
     tags: [${CONFIG_TAG}]
     hosts:
@@ -892,9 +866,26 @@ routes:
     request_buffering: true
     response_buffering: true
 
+  # /api/v1/events (service variant - API key)
+  # Prefix match, like the templates route, so it also covers /:notificationEventType and its
+  # /channels/{email,sms} sub-routes (POST replaces, PATCH updates partially).
+  - name: ${ROUTE_PREFIX}events
+    tags: [${CONFIG_TAG}]
+    hosts:
+      - ${GATEWAY_HOSTNAME}
+    paths:
+      - ${PATH_PREFIX}/api/v1/events
+    methods:
+      - GET
+      - POST
+      - PATCH
+    strip_path: true
+    https_redirect_status_code: 426
+    path_handling: v0
+    request_buffering: true
+    response_buffering: true
+
   # /api/v1/frontend/events (frontend variant - list and create)
-  # Frontend-only: events are configured by tenant users through the UI, so there
-  # is no service-token variant.
   - name: ${ROUTE_PREFIX}events-frontend
     tags: [${CONFIG_TAG}]
     hosts:
@@ -1389,48 +1380,6 @@ plugins:
     tags: [${CONFIG_TAG}]
     protocols: [http, https]
     enabled: true
-    route: ${ROUTE_PREFIX}notify-event-preview
-    config: *keyAuthConfig
-
-  # X-Consumer-Groups header shim - see &aclHeaderConfig for details
-  - name: acl
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-preview
-    config: *aclHeaderConfig
-
-  # Rate limiting (per API key) - see &rateLimitConfig for details
-  - name: rate-limiting
-    tags: [${CONFIG_TAG}]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-preview
-    config: *rateLimitConfig
-  - name: key-auth
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
-    config: *keyAuthConfig
-
-  # X-Consumer-Groups header shim - see &aclHeaderConfig for details
-  - name: acl
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
-    config: *aclHeaderConfig
-
-  # Rate limiting (per API key) - see &rateLimitConfig for details
-  - name: rate-limiting
-    tags: [${CONFIG_TAG}]
-    enabled: true
-    route: ${ROUTE_PREFIX}notify-event-types
-    config: *rateLimitConfig
-  - name: key-auth
-    tags: [${CONFIG_TAG}]
-    protocols: [http, https]
-    enabled: true
     route: ${ROUTE_PREFIX}notify-callbacks
     config: *keyAuthConfig
 
@@ -1468,6 +1417,25 @@ plugins:
     tags: [${CONFIG_TAG}]
     enabled: true
     route: ${ROUTE_PREFIX}templates
+    config: *rateLimitConfig
+
+  # Events (service variant) - same key-auth, ACL header shim and rate limiting as templates
+  - name: key-auth
+    tags: [${CONFIG_TAG}]
+    protocols: [http, https]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
+    config: *keyAuthConfig
+  - name: acl
+    tags: [${CONFIG_TAG}]
+    protocols: [http, https]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
+    config: *aclHeaderConfig
+  - name: rate-limiting
+    tags: [${CONFIG_TAG}]
+    enabled: true
+    route: ${ROUTE_PREFIX}events
     config: *rateLimitConfig
   # GC Notify clients authenticate with a single credential, sent the same way real
   # GC Notify expects it: `Authorization: ApiKey-v1 {key}`. They aren't expected to

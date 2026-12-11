@@ -1,11 +1,9 @@
 import {
   Controller,
   Post,
-  Get,
   Delete,
   Patch,
   Param,
-  Query,
   Body,
   HttpCode,
   Version,
@@ -32,7 +30,9 @@ import { NOTIFY_PREVIEW_BODY, NotifyPreviewInterceptor } from './notify-preview.
 import { NotifySimpleRequest } from './schemas/notify-simple-request'
 import { NotifyEmailChannel } from './schemas/notify-email-channel'
 import {
+  NotifyEventApiSendRequest,
   NotifyEventSendRequest,
+  NotifyEventSmsTestSendRequest,
   NotifyEventTestSendRequest,
 } from './schemas/notify-event-send-request'
 import { NotificationAcceptanceResponse } from './schemas/notification-acceptance-response.dto'
@@ -69,7 +69,7 @@ import {
 } from '../webhook/schemas/callback-registration.dto'
 
 // Send routes delegate to NotifySubmissionService, which owns dedup, limits, the safelist and
-// queueing. NotifyEventController and ChesEmailController are placeholders that return 501.
+// queueing. ChesEmailController is a placeholder that returns 501.
 //
 // Uses NotifyServiceGuard for service-to-service calls that require x-tenant-id header
 // and valid client_id + tenant_id mapping in the database.
@@ -691,17 +691,36 @@ export class NotifySimpleFrontendController {
     return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 
+  /** Tests the event's email only; its SMS, if any, is not sent. */
   @Version('1')
-  @Post('event/test')
+  @Post('event/test/email')
   @HttpCode(202)
   @Roles(CstarRoleEnum.NOTIFY_OPERATIONS_ADMIN, CstarRoleEnum.NOTIFY_TEMPLATE_EDITOR)
   @UseGuards(FeatureFlagGuard)
   @FeatureFlag(FeatureFlagCode.EVENTS)
-  sendEventTest(
+  sendEventEmailTest(
     @Req() req: any,
     @Body() body: NotifyEventTestSendRequest,
   ): Promise<NotificationAcceptanceResponse> {
-    return this.submissionService.submit(req, body, { eventSend: 'test' })
+    return this.submissionService.submit(req, body, { eventSend: 'emailTest' })
+  }
+
+  /**
+   * Tests the event's SMS only; its email, if any, is not sent. The resolver refuses it when the
+   * tenant does not have SMS turned on - SmsChannelFeatureFlagGuard looks for an `sms` section in
+   * the body, which this request does not have.
+   */
+  @Version('1')
+  @Post('event/test/sms')
+  @HttpCode(202)
+  @Roles(CstarRoleEnum.NOTIFY_OPERATIONS_ADMIN, CstarRoleEnum.NOTIFY_TEMPLATE_EDITOR)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  sendEventSmsTest(
+    @Req() req: any,
+    @Body() body: NotifyEventSmsTestSendRequest,
+  ): Promise<NotificationAcceptanceResponse> {
+    return this.submissionService.submit(req, body, { eventSend: 'smsTest' })
   }
 
   @Version('1')
@@ -735,40 +754,144 @@ export class NotifySimpleFrontendController {
   }
 }
 
-// Not implemented - every operation below returns 501 - so it is kept out of the published
-// spec until it does something. Remove this when the endpoints land.
-@ApiExcludeController()
+// Kept out of the published spec while events are experimental: the send and its preview are
+// live behind the EVENTS flag. Remove this when events are published.
+// @ApiExcludeController()
+@ApiTags('Send')
+@ApiSecurity('api-key')
 @Controller('notifyevent')
 @UseGuards(NotifyServiceGuard)
 export class NotifyEventController {
-  constructor(private readonly notifyService: NotifyService) {}
+  constructor(private readonly submissionService: NotifySubmissionService) {}
 
+  /**
+   * Send an event notification. The API-key counterpart of
+   * NotifySimpleFrontendController.sendEventNotification: the template, sender, header and
+   * recipients all come from the event's active channel settings.
+   */
   @Version('1')
   @Post()
-  @HttpCode(501)
-  eventTypeSend(@Body() _body: any) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Post('preview')
-  @HttpCode(501)
-  eventTypePreview(@Body() _body: any) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Get('types')
-  @HttpCode(501)
-  listEventTypes(@Query('limit') _limit?: string, @Query('cursor') _cursor?: string) {
-    return this.notifyService.notImplemented()
-  }
-
-  @Version('1')
-  @Get('types/:eventTypeId')
-  @HttpCode(501)
-  getEventType(@Param('eventTypeId') _eventTypeId: string) {
-    return this.notifyService.notImplemented()
+  @HttpCode(202)
+  @UseGuards(FeatureFlagGuard)
+  @FeatureFlag(FeatureFlagCode.EVENTS)
+  @ApiOperation({ summary: 'Send or preview an event notification' })
+  @ApiBody({
+    type: NotifyEventApiSendRequest,
+    examples: {
+      send: {
+        summary: 'Send or preview an event',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+        },
+      },
+      overrideTemplate: {
+        summary: 'Send with a different template',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: {
+            email: { content: { templateId: '3f1a7c2e-9b45-4d10-8e21-6c0f5a9b7d33' } },
+          },
+        },
+      },
+      overrideTo: {
+        summary: 'Override the recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { recipients: { to: ['applicant@example.com'] } } },
+        },
+      },
+      augmentCc: {
+        summary: 'Copy an extra recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          augments: { email: { recipients: { cc: ['caseworker@gov.bc.ca'] } } },
+        },
+      },
+      inlineContent: {
+        summary: 'Send different wording, without a stored template',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: {
+            email: {
+              content: {
+                subject: 'Permit {{permitNumber}} is ready',
+                body: 'Hi {{firstName}},\n\nPermit {{permitNumber}} is ready for collection.',
+              },
+            },
+          },
+        },
+      },
+      delayedSend: {
+        summary: 'Schedule for later delivery',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { delayedSend: '2027-06-01T16:00:00Z' } },
+        },
+      },
+      overrideAndAugmentTo: {
+        summary: 'Override the recipient and augment another recipient',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: { recipients: { to: ['applicant@example.com'] } } },
+          augments: { email: { recipients: { to: ['caseworker@gov.bc.ca'] } } },
+        },
+      },
+      smsOnly: {
+        summary: 'Send the SMS only, to a given number',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          overrides: { email: {}, sms: { recipients: { to: ['+12505550123'] } } },
+        },
+      },
+      channelParams: {
+        summary: 'Give the email its own values',
+        value: {
+          notificationEventType: 'permit-approved',
+          params: { firstName: 'Alice', permitNumber: 'BC-2026-00417' },
+          email: { params: { firstName: 'Dr. Alice' } },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Accepted for delivery.',
+    type: NotificationAcceptanceResponse,
+  })
+  @ApiResponse({ status: 400, description: 'Malformed request.' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid API key.' })
+  @SetMetadata(NOTIFY_PREVIEW_BODY, NotifyEventApiSendRequest)
+  @UseInterceptors(NotifyPreviewInterceptor)
+  @ApiQuery({
+    name: 'preview',
+    required: false,
+    type: Boolean,
+    // TEMP: prefills "Try it out" with preview=true for stepping through the examples.
+    // Remove before merging.
+    schema: { type: 'boolean', default: true },
+    example: true,
+    description:
+      'set to true to enable a preview of what would be sent, including template rendering, parameter substitution and recipients. No messages are sent.',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      "Preview: rendered content and the event's recipients, keyed by channel, each an array " +
+      'with one entry per message.',
+  })
+  eventSend(
+    @Req() req: any,
+    @Body() body: NotifyEventApiSendRequest,
+  ): Promise<NotificationAcceptanceResponse> {
+    return this.submissionService.submit(req, body, { eventSend: 'full' })
   }
 }
 

@@ -19,6 +19,10 @@ import { CreateEventDto } from './schemas/create-event.dto'
 import { UpdateEventDto } from './schemas/update-event.dto'
 import { UpdateEmailChannelSettingDto } from './schemas/update-email-channel-setting.dto'
 import { UpdateSmsChannelSettingDto } from './schemas/update-sms-channel-setting.dto'
+import {
+  PatchEmailChannelSettingDto,
+  PatchSmsChannelSettingDto,
+} from './schemas/patch-channel-setting.dto'
 import { EventResponseDto } from './schemas/event-response.dto'
 import { PaginatedEventResponse } from './schemas/paginated-event-response'
 import { EventStatus } from '../../enum/event-status.enum'
@@ -68,7 +72,10 @@ interface DesiredCstarGroup {
 export interface CstarRequestContext {
   /** The CSTAR tenant ID, i.e. notify's tenant.externalId. */
   tenantId: string
-  /** The caller's Authorization header, passed through to CSTAR. */
+  /**
+   * The caller's Authorization header, passed through to CSTAR. Absent for API-key callers, who
+   * have no user token; Notify's CSTAR service account is used instead.
+   */
   authHeader?: string
 }
 
@@ -107,6 +114,11 @@ const DEFAULT_MAX_RECIPIENTS = 100
 
 /** Fallback for events.senderEmailDomain, matching the domain the Settings tab appends. */
 const DEFAULT_SENDER_EMAIL_DOMAIN = 'gov.bc.ca'
+
+/** A patched value when the patch sent one (including null), otherwise the stored value. */
+function valueOr<T>(patched: T | undefined, stored: T): T {
+  return patched === undefined ? stored : patched
+}
 
 @Injectable()
 export class EventsService {
@@ -255,22 +267,22 @@ export class EventsService {
     userId: string = 'system',
   ): Promise<EventResponseDto> {
     const name = createDto.name.trim()
-    const eventShortName = createDto.eventShortName.trim().toLowerCase()
+    const notificationEventType = createDto.notificationEventType.trim().toLowerCase()
 
     const existing = await this.findByName(tenantId, name)
     if (existing) {
       throw new ConflictException(`Event name "${name}" already exists`)
     }
 
-    if (await this.findByShortName(tenantId, eventShortName)) {
-      throw this.shortNameConflict()
+    if (await this.findByNotificationEventType(tenantId, notificationEventType)) {
+      throw this.notificationEventTypeConflict()
     }
 
     const event = await this.saveUniquelyNamed(
       this.eventRepository.create({
         tenantId,
         name,
-        eventShortName,
+        notificationEventType,
         description: createDto.description ?? null,
         createdBy: userId,
         updatedBy: userId,
@@ -304,13 +316,16 @@ export class EventsService {
       }
     }
 
-    const eventShortName = updateDto.eventShortName?.trim().toLowerCase()
-    if (eventShortName !== undefined && eventShortName !== event.eventShortName) {
-      const existing = await this.findByShortName(tenantId, eventShortName)
+    const notificationEventType = updateDto.notificationEventType?.trim().toLowerCase()
+    if (
+      notificationEventType !== undefined &&
+      notificationEventType !== event.notificationEventType
+    ) {
+      const existing = await this.findByNotificationEventType(tenantId, notificationEventType)
       if (existing && existing.id !== event.id) {
-        throw this.shortNameConflict()
+        throw this.notificationEventTypeConflict()
       }
-      event.eventShortName = eventShortName
+      event.notificationEventType = notificationEventType
     }
 
     event.name = name || event.name
@@ -438,6 +453,50 @@ export class EventsService {
   }
 
   /**
+   * Partially update an event's EMAIL channel settings (API-key callers).
+   *
+   * Merges the patch over the stored settings and saves the result through
+   * updateEmailChannelSetting, so every check a full save makes applies here too. A field the
+   * patch omits keeps its stored value; null or an empty list clears it. Activation is checked
+   * against the merged settings. An event with no email settings yet starts from empty ones.
+   *
+   * @param tenantId The tenant ID
+   * @param eventId The event ID
+   * @param patch The fields to change
+   * @param userId User updating the settings (for audit trail)
+   */
+  async patchEmailChannelSetting(
+    tenantId: string,
+    eventId: string,
+    patch: PatchEmailChannelSettingDto,
+    userId: string = 'system',
+    cstar?: CstarRequestContext,
+  ): Promise<EventResponseDto> {
+    const event = await this.findEvent(tenantId, eventId)
+    const current = this.findSetting(event, NotificationChannel.EMAIL)
+    const addresses = (kind: EventRecipientKind) =>
+      current ? this.addressesOfKind(current, kind) : []
+    const groupIds = (kind: EventRecipientKind) =>
+      current ? this.groupIdsOfKind(current, kind) : []
+
+    const merged: UpdateEmailChannelSettingDto = {
+      active: patch.active ?? current?.active ?? false,
+      senderEmail: valueOr(patch.senderEmail, current?.senderEmail ?? null),
+      templateId: valueOr(patch.templateId, current?.templateId ?? null),
+      to: patch.to ?? addresses(EventRecipientKind.TO),
+      cc: patch.cc ?? addresses(EventRecipientKind.CC),
+      bcc: patch.bcc ?? addresses(EventRecipientKind.BCC),
+      cstarGroupIdsTo: patch.cstarGroupIdsTo ?? groupIds(EventRecipientKind.TO),
+      cstarGroupIdsCc: patch.cstarGroupIdsCc ?? groupIds(EventRecipientKind.CC),
+      cstarGroupIdsBcc: patch.cstarGroupIdsBcc ?? groupIds(EventRecipientKind.BCC),
+      useCustomHeader: patch.useCustomHeader ?? current?.useCustomHeader ?? false,
+      headerLogoId: valueOr(patch.headerLogoId, current?.headerLogoId ?? null),
+      headerTitle: valueOr(patch.headerTitle, current?.headerTitle ?? null),
+    }
+    return this.updateEmailChannelSetting(tenantId, eventId, merged, userId, cstar)
+  }
+
+  /**
    * Immediately switch an event's EMAIL channel off (the "Channel active" switch turned off),
    * separate from the rest of the tab's settings. There is no matching "switch on" here:
    * activating goes through updateEmailChannelSetting, since that is where the settings
@@ -515,6 +574,32 @@ export class EventsService {
 
     // Re-read so the derived channelCodes and status reflect the row that was just written.
     return this.getEvent(tenantId, eventId)
+  }
+
+  /**
+   * Partially update an event's SMS channel settings (API-key callers). Same merge rules as
+   * patchEmailChannelSetting; the result is saved through updateSmsChannelSetting.
+   *
+   * @param tenantId The tenant ID
+   * @param eventId The event ID
+   * @param patch The fields to change
+   * @param userId User updating the settings (for audit trail)
+   */
+  async patchSmsChannelSetting(
+    tenantId: string,
+    eventId: string,
+    patch: PatchSmsChannelSettingDto,
+    userId: string = 'system',
+  ): Promise<EventResponseDto> {
+    const event = await this.findEvent(tenantId, eventId)
+    const current = this.findSetting(event, NotificationChannel.SMS)
+
+    const merged: UpdateSmsChannelSettingDto = {
+      active: patch.active ?? current?.active ?? false,
+      templateId: valueOr(patch.templateId, current?.templateId ?? null),
+      to: patch.to ?? (current ? this.addressesOfKind(current, EventRecipientKind.TO) : []),
+    }
+    return this.updateSmsChannelSetting(tenantId, eventId, merged, userId)
   }
 
   /**
@@ -760,8 +845,8 @@ export class EventsService {
     } catch (error) {
       const pgError = error as { code?: string; constraint?: string }
       if (pgError?.code === PG_UNIQUE_VIOLATION) {
-        if (pgError.constraint === 'uq_notification_event_tenant_short_name') {
-          throw this.shortNameConflict()
+        if (pgError.constraint === 'uq_notification_event_tenant_event_type') {
+          throw this.notificationEventTypeConflict()
         }
         if (pgError.constraint === 'uq_notification_event_tenant_name') {
           throw new ConflictException(`Event name "${name}" already exists`)
@@ -784,21 +869,26 @@ export class EventsService {
       .getOne()
   }
 
-  private shortNameConflict(): ConflictException {
+  private notificationEventTypeConflict(): ConflictException {
     return new ConflictException({
       statusCode: 409,
-      code: 'EVENT_SHORT_NAME_EXISTS',
-      field: 'eventShortName',
+      code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
+      field: 'notificationEventType',
       message: 'Event Short Name already exists',
     })
   }
 
-  private findByShortName(tenantId: string, eventShortName: string): Promise<NotifyEvent | null> {
+  private findByNotificationEventType(
+    tenantId: string,
+    notificationEventType: string,
+  ): Promise<NotifyEvent | null> {
     return this.eventRepository
       .createQueryBuilder('event')
       .where('event.tenantId = :tenantId', { tenantId })
       .andWhere('event.isDeleted = false')
-      .andWhere('LOWER(event.eventShortName) = :eventShortName', { eventShortName })
+      .andWhere('LOWER(event.notificationEventType) = :notificationEventType', {
+        notificationEventType,
+      })
       .getOne()
   }
 
@@ -830,7 +920,7 @@ export class EventsService {
     return {
       id: event.id,
       name: event.name,
-      eventShortName: event.eventShortName,
+      notificationEventType: event.notificationEventType,
       description: event.description ?? '',
       channelCodes: activeChannelCodes,
       status: activeChannelCodes.length > 0 ? EventStatus.ACTIVE : EventStatus.DRAFT,
@@ -994,7 +1084,9 @@ export class EventsService {
       )
     }
 
-    const tenantGroups = await this.cstarApiClient.getTenantGroups(cstar.tenantId, cstar.authHeader)
+    const tenantGroups = cstar.authHeader
+      ? await this.cstarApiClient.getTenantGroups(cstar.tenantId, cstar.authHeader)
+      : await this.cstarApiClient.getTenantGroupsAsServiceAccount(cstar.tenantId)
     const permitted = new Set(tenantGroups.map((group) => group.id))
     const unknown = [
       ...new Set(

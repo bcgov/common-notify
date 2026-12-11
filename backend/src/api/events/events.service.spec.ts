@@ -35,7 +35,7 @@ describe('EventsService', () => {
       id: eventId,
       tenantId,
       name: 'Graduates Outcome Survey',
-      eventShortName: 'graduates-survey',
+      notificationEventType: 'graduates-survey',
       description: 'Sent to graduates',
       channelSettings,
       createdAt: new Date(),
@@ -138,6 +138,7 @@ describe('EventsService', () => {
 
   const mockCstarApiClient = {
     getTenantGroups: vi.fn(),
+    getTenantGroupsAsServiceAccount: vi.fn(),
   }
 
   /** Unset by default, so senderEmailDomain falls back to gov.bc.ca. */
@@ -252,17 +253,24 @@ describe('EventsService', () => {
     it('rejects a short name taken by a live event in the tenant', async () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(null).mockResolvedValueOnce(buildEvent())
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'GRADUATES-SURVEY' }),
+        service.createEvent(tenantId, {
+          name: 'New event',
+          notificationEventType: 'GRADUATES-SURVEY',
+        }),
       ).rejects.toMatchObject({
-        response: { code: 'EVENT_SHORT_NAME_EXISTS', field: 'eventShortName', statusCode: 409 },
+        response: {
+          code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
+          field: 'notificationEventType',
+          statusCode: 409,
+        },
       })
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('event.tenantId = :tenantId', {
         tenantId,
       })
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('event.isDeleted = false')
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        'LOWER(event.eventShortName) = :eventShortName',
-        { eventShortName: 'graduates-survey' },
+        'LOWER(event.notificationEventType) = :notificationEventType',
+        { notificationEventType: 'graduates-survey' },
       )
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
@@ -272,11 +280,16 @@ describe('EventsService', () => {
       mockEventRepository.create.mockReturnValueOnce(buildEvent())
       mockEventRepository.save.mockRejectedValueOnce({
         code: '23505',
-        constraint: 'uq_notification_event_tenant_short_name',
+        constraint: 'uq_notification_event_tenant_event_type',
       })
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'graduates-survey' }),
-      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS', statusCode: 409 } })
+        service.createEvent(tenantId, {
+          name: 'New event',
+          notificationEventType: 'graduates-survey',
+        }),
+      ).rejects.toMatchObject({
+        response: { code: 'NOTIFICATION_EVENT_TYPE_EXISTS', statusCode: 409 },
+      })
     })
 
     it('does not misreport unrelated unique violations as name conflicts', async () => {
@@ -284,7 +297,7 @@ describe('EventsService', () => {
       const error = { code: '23505', constraint: 'pk_notification_event' }
       mockEventRepository.save.mockRejectedValueOnce(error)
       await expect(
-        service.createEvent(tenantId, { name: 'New event', eventShortName: 'new-event' }),
+        service.createEvent(tenantId, { name: 'New event', notificationEventType: 'new-event' }),
       ).rejects.toBe(error)
     })
 
@@ -294,14 +307,14 @@ describe('EventsService', () => {
 
       const result = await service.createEvent(
         tenantId,
-        { name: '  Graduates Outcome Survey  ', eventShortName: '  Graduates-Survey  ' },
+        { name: '  Graduates Outcome Survey  ', notificationEventType: '  Graduates-Survey  ' },
         'user-guid',
       )
 
       expect(mockEventRepository.create).toHaveBeenCalledWith({
         tenantId,
         name: 'Graduates Outcome Survey',
-        eventShortName: 'graduates-survey',
+        notificationEventType: 'graduates-survey',
         description: null,
         createdBy: 'user-guid',
         updatedBy: 'user-guid',
@@ -318,7 +331,7 @@ describe('EventsService', () => {
       await expect(
         service.createEvent(tenantId, {
           name: 'Graduates Outcome Survey',
-          eventShortName: 'survey',
+          notificationEventType: 'survey',
         }),
       ).rejects.toThrow(ConflictException)
       expect(mockEventRepository.save).not.toHaveBeenCalled()
@@ -336,7 +349,7 @@ describe('EventsService', () => {
       )
 
       await expect(
-        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+        service.createEvent(tenantId, { name: 'Survey', notificationEventType: 'survey' }),
       ).rejects.toThrow(ConflictException)
     })
 
@@ -346,7 +359,7 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(new Error('connection terminated'))
 
       await expect(
-        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+        service.createEvent(tenantId, { name: 'Survey', notificationEventType: 'survey' }),
       ).rejects.toThrow('connection terminated')
     })
   })
@@ -356,27 +369,27 @@ describe('EventsService', () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
       const result = await service.updateEvent(tenantId, eventId, {
-        eventShortName: '  Alumni-Survey  ',
+        notificationEventType: '  Alumni-Survey  ',
       })
-      expect(result.eventShortName).toBe('alumni-survey')
+      expect(result.notificationEventType).toBe('alumni-survey')
     })
 
     it('rejects a short name belonging to another event', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce({ ...buildEvent(), id: 'other-event' })
       await expect(
-        service.updateEvent(tenantId, eventId, { eventShortName: 'taken' }),
-      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS' } })
+        service.updateEvent(tenantId, eventId, { notificationEventType: 'taken' }),
+      ).rejects.toMatchObject({ response: { code: 'NOTIFICATION_EVENT_TYPE_EXISTS' } })
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
 
     it('does not check uniqueness when only the input case changes', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       const result = await service.updateEvent(tenantId, eventId, {
-        eventShortName: 'GRADUATES-SURVEY',
+        notificationEventType: 'GRADUATES-SURVEY',
       })
       expect(mockQueryBuilder.getOne).not.toHaveBeenCalled()
-      expect(result.eventShortName).toBe('graduates-survey')
+      expect(result.notificationEventType).toBe('graduates-survey')
     })
 
     it('renames the event and replaces its description', async () => {
@@ -1497,6 +1510,33 @@ describe('EventsService', () => {
       ).rejects.toThrow(BadRequestException)
       expect(mockManager.transaction).not.toHaveBeenCalled()
     })
+
+    it('checks the groups as the service account when there is no user token (API-key caller)', async () => {
+      mockCstarApiClient.getTenantGroupsAsServiceAccount.mockResolvedValue([
+        { id: GROUP_ONE, name: 'CSTAR Group 1' },
+      ])
+
+      await service.updateEmailChannelSetting(
+        tenantId,
+        eventId,
+        {
+          active: false,
+          senderEmail: 'a@gov.bc.ca',
+          templateId: null,
+          cstarGroupIdsTo: [GROUP_ONE],
+        },
+        'system',
+        { tenantId: cstar.tenantId },
+      )
+
+      expect(mockCstarApiClient.getTenantGroupsAsServiceAccount).toHaveBeenCalledWith(
+        cstar.tenantId,
+      )
+      expect(mockCstarApiClient.getTenantGroups).not.toHaveBeenCalled()
+      expect(savedCstarGroups()).toEqual([
+        expect.objectContaining({ kind: EventRecipientKind.TO, cstarGroupId: GROUP_ONE }),
+      ])
+    })
   })
 
   describe('updateSmsChannelSetting', () => {
@@ -1685,6 +1725,158 @@ describe('EventsService', () => {
       await expect(
         service.updateSmsChannelSetting(tenantId, eventId, { active: false, templateId: null }),
       ).rejects.toThrow(NotFoundException)
+    })
+  })
+
+  describe('patchEmailChannelSetting', () => {
+    const storedEmail = () =>
+      ({
+        id: settingId,
+        channelCode: NotificationChannel.EMAIL,
+        active: true,
+        senderEmail: 'sender@gov.bc.ca',
+        templateId,
+        useCustomHeader: true,
+        headerLogoId: null,
+        headerTitle: 'Ministry of Education',
+        isDeleted: false,
+        recipients: [
+          buildRecipient(EventRecipientKind.TO, 'to@example.com'),
+          buildRecipient(EventRecipientKind.CC, 'cc@example.com'),
+          buildRecipient(EventRecipientKind.CC, 'gone@example.com', { isDeleted: true }),
+        ],
+        cstarGroups: [
+          { kind: EventRecipientKind.TO, cstarGroupId: 'group-1', isDeleted: false },
+          { kind: EventRecipientKind.BCC, cstarGroupId: 'group-2', isDeleted: true },
+        ],
+      }) as unknown as EventChannelSetting
+
+    let save: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      save = vi.spyOn(service, 'updateEmailChannelSetting').mockResolvedValue({} as any)
+    })
+
+    it('keeps every stored value the patch omits', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
+      const cstar = { tenantId: 'cstar-tenant' }
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { active: false }, 'user', cstar)
+
+      expect(save).toHaveBeenCalledWith(
+        tenantId,
+        eventId,
+        {
+          active: false,
+          senderEmail: 'sender@gov.bc.ca',
+          templateId,
+          to: ['to@example.com'],
+          cc: ['cc@example.com'],
+          bcc: [],
+          cstarGroupIdsTo: ['group-1'],
+          cstarGroupIdsCc: [],
+          cstarGroupIdsBcc: [],
+          useCustomHeader: true,
+          headerLogoId: null,
+          headerTitle: 'Ministry of Education',
+        },
+        'user',
+        cstar,
+      )
+    })
+
+    it('replaces sent lists and clears values sent as null or []', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
+
+      await service.patchEmailChannelSetting(tenantId, eventId, {
+        templateId: null,
+        cc: ['new@example.com'],
+        cstarGroupIdsTo: [],
+        headerTitle: null,
+      })
+
+      expect(save.mock.calls[0][2]).toEqual(
+        expect.objectContaining({
+          active: true,
+          templateId: null,
+          to: ['to@example.com'],
+          cc: ['new@example.com'],
+          cstarGroupIdsTo: [],
+          headerTitle: null,
+        }),
+      )
+    })
+
+    it('starts from empty settings when the event has no email channel yet', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { to: ['a@example.com'] })
+
+      expect(save.mock.calls[0][2]).toEqual({
+        active: false,
+        senderEmail: null,
+        templateId: null,
+        to: ['a@example.com'],
+        cc: [],
+        bcc: [],
+        cstarGroupIdsTo: [],
+        cstarGroupIdsCc: [],
+        cstarGroupIdsBcc: [],
+        useCustomHeader: false,
+        headerLogoId: null,
+        headerTitle: null,
+      })
+    })
+
+    it('returns 404 without saving when the event is not in the tenant', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(null)
+
+      await expect(
+        service.patchEmailChannelSetting(tenantId, eventId, { active: false }),
+      ).rejects.toThrow(NotFoundException)
+      expect(save).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('patchSmsChannelSetting', () => {
+    let save: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      save = vi.spyOn(service, 'updateSmsChannelSetting').mockResolvedValue({} as any)
+    })
+
+    it('keeps the stored template and recipients the patch omits', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(
+        buildEvent([
+          {
+            id: settingId,
+            channelCode: NotificationChannel.SMS,
+            active: true,
+            templateId,
+            isDeleted: false,
+            recipients: [
+              buildRecipient(EventRecipientKind.TO, '+12505550123', {
+                channelCode: NotificationChannel.SMS,
+              }),
+            ],
+          },
+        ]),
+      )
+
+      await service.patchSmsChannelSetting(tenantId, eventId, { active: false }, 'user')
+
+      expect(save).toHaveBeenCalledWith(
+        tenantId,
+        eventId,
+        { active: false, templateId, to: ['+12505550123'] },
+        'user',
+      )
+    })
+
+    it('starts from empty settings when the event has no SMS channel yet', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+
+      await service.patchSmsChannelSetting(tenantId, eventId, { templateId })
+
+      expect(save.mock.calls[0][2]).toEqual({ active: false, templateId, to: [] })
     })
   })
 

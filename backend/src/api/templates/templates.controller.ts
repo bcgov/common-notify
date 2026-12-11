@@ -197,8 +197,8 @@ export class TemplatesController {
     summary: 'Create a template',
     description:
       'Stores a reusable template so a send can reference it by `templateId` instead of carrying ' +
-      'its content. Placeholders are filled from the `params` supplied at send time, using the ' +
-      'rendering engine named here.',
+      'its content. Placeholders are filled from the `params` supplied at send time, rendered ' +
+      'with the engine set by `engineCode` (handlebars by default).',
   })
   @ApiBody({
     type: CreateTemplateDto,
@@ -212,7 +212,17 @@ export class TemplatesController {
           subject: 'Permit {{permitNumber}} approved',
           body: 'Hello {{firstName}},\n\nPermit {{permitNumber}} has been approved.',
           bodyType: 'markdown',
-          engine: 'handlebars',
+          engineCode: 'handlebars',
+        },
+      },
+      permitApprovedSms: {
+        summary: 'SMS template for the permit-approved event',
+        value: {
+          name: 'Permit approved SMS',
+          description: 'Text sent when a permit application is approved',
+          channelCode: 'SMS',
+          body: 'Hi {{firstName}}, permit {{permitNumber}} has been approved.',
+          engineCode: 'handlebars',
         },
       },
       sms: {
@@ -221,7 +231,7 @@ export class TemplatesController {
           name: 'Appointment reminder',
           channelCode: 'SMS',
           body: 'Reminder: your appointment is at {{appointmentTime}} tomorrow.',
-          engine: 'handlebars',
+          engineCode: 'handlebars',
         },
       },
     },

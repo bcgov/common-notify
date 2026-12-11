@@ -26,7 +26,9 @@ describe('CreateEvent', () => {
 
   it('shows short-name conflicts in a toast and beside the field', async () => {
     vi.mocked(createEvent).mockRejectedValue(
-      Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
+      Object.assign(new Error('Event Short Name already exists'), {
+        field: 'notificationEventType',
+      }),
     )
     render(<CreateEvent />)
     await fillForm()
@@ -67,7 +69,7 @@ describe('CreateEvent', () => {
     )
     expect(createEvent).toHaveBeenCalledWith({
       name: 'Renewal',
-      eventShortName: 'renewal',
+      notificationEventType: 'renewal',
       description: 'Annual renewal',
     })
     expect(showSuccessToast).toHaveBeenCalled()

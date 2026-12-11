@@ -5,12 +5,12 @@ import EventsTab from './EventsTab'
 import type { EventSettingsValues } from './EventsTab'
 
 const saved: EventSettingsValues = {
-  eventShortName: 'permit-renewal',
+  notificationEventType: 'permit-renewal',
   name: 'Permit renewal',
   description: 'Sent when a permit is about to expire',
 }
 
-const empty: EventSettingsValues = { name: '', eventShortName: '', description: '' }
+const empty: EventSettingsValues = { name: '', notificationEventType: '', description: '' }
 
 function renderTab(
   values: EventSettingsValues = saved,
@@ -98,11 +98,11 @@ describe('EventsTab', () => {
   })
 
   it('shows a server conflict beside the field and clears it on edit', async () => {
-    const onSave = vi
-      .fn()
-      .mockRejectedValue(
-        Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
-      )
+    const onSave = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Event Short Name already exists'), {
+        field: 'notificationEventType',
+      }),
+    )
     renderTab(saved, { onSave })
     const field = screen.getByRole('textbox', { name: /Short name/ })
     await userEvent.type(field, '-v2')
@@ -158,7 +158,7 @@ describe('EventsTab', () => {
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith({
         name: 'Permit renewal',
-        eventShortName: 'permit-renewal',
+        notificationEventType: 'permit-renewal',
         description: 'Sent when a permit is about to expire',
       }),
     )
@@ -178,7 +178,7 @@ describe('EventsTab', () => {
       expect(onSave).toHaveBeenCalledWith({
         name: 'Permit renewal',
         description: 'Sent 30 days before expiry',
-        eventShortName: 'permit-renewal',
+        notificationEventType: 'permit-renewal',
       }),
     )
   })

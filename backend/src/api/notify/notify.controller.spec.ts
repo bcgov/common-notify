@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common'
 import { vi } from 'vitest'
 import request from 'supertest'
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import {
   NotifySimpleController,
   NotifySimpleFrontendController,
@@ -163,7 +164,8 @@ const mockNotificationDedupService = {
 const mockEventNotificationResolver = {
   resolveEventId: vi.fn(),
   resolveSend: vi.fn(),
-  resolveTestSend: vi.fn(),
+  resolveEmailTestSend: vi.fn(),
+  resolveSmsTestSend: vi.fn(),
 }
 
 describe('Notify Controllers', () => {
@@ -861,41 +863,123 @@ describe('Notify Controllers', () => {
           },
         }
 
+        const resolvedSms = {
+          sms: {
+            recipients: { to: ['+12505550123'] },
+            content: { templateId: eventId },
+          },
+        }
+
+        /** What each test route needs in its body to get past validation. */
+        const testRecipients: Record<string, object> = {
+          event: {},
+          'event/test/email': { to: ['test@example.com'] },
+          'event/test/sms': { to: ['+12505550123'] },
+        }
+
         beforeEach(() => {
           mockEventNotificationResolver.resolveEventId.mockResolvedValue(eventId)
           mockEventNotificationResolver.resolveSend.mockResolvedValue(resolved)
-          mockEventNotificationResolver.resolveTestSend.mockResolvedValue(resolved)
+          mockEventNotificationResolver.resolveEmailTestSend.mockResolvedValue(resolved)
+          mockEventNotificationResolver.resolveSmsTestSend.mockResolvedValue(resolvedSms)
           mockNotificationDedupService.findDuplicate.mockResolvedValue(original)
         })
 
-        it.each(['event', 'event/test'])('accepts a short name on %s', async (route) => {
+        it.each([
+          ['event', mockEventNotificationResolver.resolveSend],
+          ['event/test/email', mockEventNotificationResolver.resolveEmailTestSend],
+          ['event/test/sms', mockEventNotificationResolver.resolveSmsTestSend],
+        ])('accepts a short name on %s', async (route, resolve) => {
           await request(app.getHttpServer())
             .post(`/api/v1/frontend/notifysimple/${route}`)
-            .send({
-              eventShortName: '  Permit-Approved  ',
-              ...(route.endsWith('test') && { to: ['test@example.com'] }),
-            })
+            .send({ notificationEventType: '  Permit-Approved  ', ...testRecipients[route] })
             .expect(202)
           expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
             expect.any(String),
             'permit-approved',
           )
-          const resolve = route.endsWith('test')
-            ? mockEventNotificationResolver.resolveTestSend
-            : mockEventNotificationResolver.resolveSend
           expect(resolve.mock.calls[0][1]).toBe(eventId)
-          if (route.endsWith('test')) {
+          if (route !== 'event') {
             expect(mockNotificationService.create).toHaveBeenCalledWith(
               expect.objectContaining({ eventId }),
             )
           }
         })
 
+        it('sends an SMS test through the SMS test resolver only', async () => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, to: ['250 555 0123'], params: { name: 'Ada' } })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSmsTestSend).toHaveBeenCalledWith(
+            expect.any(String),
+            eventId,
+            { name: 'Ada' },
+            { to: ['250 555 0123'] },
+          )
+          expect(mockEventNotificationResolver.resolveEmailTestSend).not.toHaveBeenCalled()
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+          expect(response.body.channels).toEqual(['sms'])
+          // Repeated on purpose while the event is adjusted, like the email test.
+          expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
+        })
+
+        it('passes SMS test merge rows to the SMS test resolver', async () => {
+          const mergeArray = [
+            ['to', 'name'],
+            ['+12505550123', 'Ada'],
+          ]
+          mockEventNotificationResolver.resolveSmsTestSend.mockResolvedValue({
+            sms: { recipients: { mergeArray }, content: { templateId: eventId } },
+          })
+
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, mergeArray })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSmsTestSend).toHaveBeenCalledWith(
+            expect.any(String),
+            eventId,
+            undefined,
+            { mergeArray },
+          )
+        })
+
+        it.each([
+          ['no numbers', {}, 'to'],
+          ['an empty list', { to: [] }, 'to'],
+          ['an invalid number', { to: ['not-a-phone'] }, 'to[0]'],
+          ['an email address', { to: ['test@example.com'] }, 'to[0]'],
+          [
+            'too many numbers',
+            { to: Array.from({ length: 6 }, (_, i) => `+1250555010${i}`) },
+            'to',
+          ],
+          ['merge rows without a "to" column', { mergeArray: [['name'], ['Ada']] }, 'mergeArray'],
+        ])('rejects an SMS test with %s', async (_case, recipients, field) => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test/sms')
+            .send({ eventId, ...recipients })
+            .expect(400)
+
+          expect(Object.keys(response.body.fieldErrors ?? {})).toContain(field)
+          expect(mockEventNotificationResolver.resolveSmsTestSend).not.toHaveBeenCalled()
+        })
+
+        it('no longer serves the old test route', async () => {
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event/test')
+            .send({ eventId, to: ['test@example.com'] })
+            .expect(404)
+        })
+
         it.each([
           {},
-          { eventId, eventShortName: 'permit-approved' },
+          { eventId, notificationEventType: 'permit-approved' },
           { eventId: 'invalid' },
-          { eventShortName: 'invalid name' },
+          { notificationEventType: 'invalid name' },
         ])('rejects invalid event identifiers %j', async (body) => {
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
@@ -906,7 +990,7 @@ describe('Notify Controllers', () => {
 
         it('sends every test, even one identical to an earlier send', async () => {
           const response = await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'] })
             .expect(202)
 
@@ -917,7 +1001,7 @@ describe('Notify Controllers', () => {
         })
 
         it('sends every merge test, even one identical to an earlier send', async () => {
-          mockEventNotificationResolver.resolveTestSend.mockResolvedValue({
+          mockEventNotificationResolver.resolveEmailTestSend.mockResolvedValue({
             email: {
               content: { templateId: eventId },
               recipients: { mergeArray: [['to'], ['test@example.com']] },
@@ -925,8 +1009,11 @@ describe('Notify Controllers', () => {
           })
 
           const response = await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
-            .send({ eventShortName: 'permit-approved', mergeArray: [['to'], ['test@example.com']] })
+            .post('/api/v1/frontend/notifysimple/event/test/email')
+            .send({
+              notificationEventType: 'permit-approved',
+              mergeArray: [['to'], ['test@example.com']],
+            })
             .expect(202)
 
           expect(mockNotificationDedupService.findDuplicate).not.toHaveBeenCalled()
@@ -935,6 +1022,263 @@ describe('Notify Controllers', () => {
           expect(mockNotificationService.create).toHaveBeenCalledWith(
             expect.objectContaining({ eventId }),
           )
+        })
+
+        it('sends an event by short name through the API-key route, POST /api/v1/notifyevent', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'Permit-Approved', params: { firstName: 'Alice' } })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveEventId).toHaveBeenCalledWith(
+            'test-tenant-id',
+            'permit-approved',
+          )
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][1]).toBe(eventId)
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
+          expect(response.body.notifyId).toBeDefined()
+        })
+
+        it('accepts an event send that resolves to email and SMS as one notification', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          mockEventNotificationResolver.resolveSend.mockResolvedValue({
+            ...resolved,
+            sms: { recipients: { to: ['+12505550123'] }, content: { templateId: eventId } },
+          })
+
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved' })
+            .expect(202)
+
+          expect(response.body.channels).toEqual(['email', 'sms'])
+          expect(mockNotificationService.create).toHaveBeenCalledTimes(1)
+          expect(mockNotificationService.create).toHaveBeenCalledWith(
+            expect.objectContaining({ eventId }),
+          )
+        })
+
+        it('passes overrides and augments on POST /api/v1/notifyevent to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const overrides = {
+            email: {
+              recipients: { cc: ['override@example.com'] },
+              content: { templateId: eventId },
+              delayedSend: '2099-01-01T00:00:00Z',
+            },
+          }
+          const augments = { email: { recipients: { bcc: ['extra@example.com'] } } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', overrides, augments })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            overrides,
+            augments,
+          })
+        })
+
+        it('passes SMS overrides and augments, and an empty override, to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const overrides = {
+            email: {},
+            sms: {
+              recipients: { to: ['+12505550123'] },
+              content: { body: 'Hi {{firstName}}' },
+              delayedSend: '2099-01-01T00:00:00Z',
+            },
+          }
+          const augments = { sms: { recipients: { to: ['+16045550147'] } } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', overrides, augments })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            overrides,
+            augments,
+          })
+        })
+
+        it('passes channel params on POST /api/v1/notifyevent to the resolver', async () => {
+          mockNotificationDedupService.findDuplicate.mockResolvedValue(null)
+          const email = { params: { greeting: 'Dear' } }
+          const sms = { params: { greeting: 'Hey' } }
+
+          await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', params: { a: 1 }, email, sms })
+            .expect(202)
+
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][2]).toEqual({ a: 1 })
+          expect(mockEventNotificationResolver.resolveSend.mock.calls[0][4]).toEqual({
+            email,
+            sms,
+          })
+        })
+
+        it.each([
+          [
+            'sms augment without recipients',
+            { augments: { sms: {} } },
+            'augments.sms.recipients',
+            'should not be null or undefined',
+          ],
+          [
+            'invalid sms number',
+            { overrides: { sms: { recipients: { to: ['not-a-number'] } } } },
+            'overrides.sms.recipients.to[0]',
+            'is not a valid phone number',
+          ],
+          [
+            'sms override mergeArray',
+            { overrides: { sms: { recipients: { mergeArray: [['to'], ['+12505550123']] } } } },
+            'overrides.sms.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'sms augment mergeArray',
+            { augments: { sms: { recipients: { mergeArray: [['to'], ['+12505550123']] } } } },
+            'augments.sms.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'sms override attachments',
+            { overrides: { sms: { attachments: [] } } },
+            'overrides.sms.attachments',
+            'are not supported on event sends',
+          ],
+          [
+            'sms subject',
+            { overrides: { sms: { content: { subject: 'Hi', body: 'Hi' } } } },
+            'overrides.sms.content.property',
+            'subject should not exist',
+          ],
+          [
+            'sms templateId with inline body',
+            { overrides: { sms: { content: { templateId: eventId, body: 'Hi' } } } },
+            'overrides.sms.content.templateId',
+            'cannot be combined',
+          ],
+          [
+            'sms content that renders nothing',
+            { overrides: { sms: { content: {} } } },
+            'overrides.sms.content',
+            'must provide a templateId or inline content',
+          ],
+          [
+            'sms delayedSend in the past',
+            { overrides: { sms: { delayedSend: '2000-01-01T00:00:00Z' } } },
+            'overrides.sms.delayedSend',
+            'future',
+          ],
+          [
+            'override mergeArray',
+            { overrides: { email: { recipients: { mergeArray: [['to'], ['a@example.com']] } } } },
+            'overrides.email.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'augment mergeArray',
+            { augments: { email: { recipients: { mergeArray: [['to'], ['a@example.com']] } } } },
+            'augments.email.recipients.mergeArray',
+            'is not supported on event sends',
+          ],
+          [
+            'override params',
+            { overrides: { email: { params: { firstName: 'Bob' } } } },
+            'overrides.email.property',
+            'params should not exist',
+          ],
+          [
+            'email channel content',
+            { email: { content: { templateId: eventId } } },
+            'email.property',
+            'content should not exist',
+          ],
+          [
+            'sms channel recipients',
+            { sms: { recipients: { to: ['+12505550123'] } } },
+            'sms.property',
+            'recipients should not exist',
+          ],
+          [
+            'email params that are not an object',
+            { email: { params: 'Dear' } },
+            'email.params',
+            'must be an object',
+          ],
+          [
+            'override attachments',
+            { overrides: { email: { attachments: [] } } },
+            'overrides.email.attachments',
+            'are not supported on event sends',
+          ],
+          [
+            'invalid address',
+            { overrides: { email: { recipients: { to: ['not-an-address'] } } } },
+            'overrides.email.recipients.each',
+            'value in to must be an email',
+          ],
+          [
+            'templateId with inline content',
+            { overrides: { email: { content: { templateId: eventId, body: 'Hi' } } } },
+            'overrides.email.content.templateId',
+            'cannot be combined',
+          ],
+          [
+            'content that renders nothing',
+            { overrides: { email: { content: {} } } },
+            'overrides.email.content',
+            'must provide a templateId or inline content',
+          ],
+          [
+            'augment without recipients',
+            { augments: { email: {} } },
+            'augments.email.recipients',
+            'should not be null or undefined',
+          ],
+          [
+            'delayedSend in the past',
+            { overrides: { email: { delayedSend: '2000-01-01T00:00:00Z' } } },
+            'overrides.email.delayedSend',
+            'future',
+          ],
+        ])('rejects an API-key event send with %s', async (_case, adjustments, field, message) => {
+          const response = await request(app.getHttpServer())
+            .post('/api/v1/notifyevent')
+            .send({ notificationEventType: 'permit-approved', ...adjustments })
+            .expect(400)
+
+          expect(String(response.body.fieldErrors?.[field])).toContain(message)
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+        })
+
+        it('does not accept overrides on the frontend full send', async () => {
+          await request(app.getHttpServer())
+            .post('/api/v1/frontend/notifysimple/event')
+            .send({ eventId, overrides: { email: { delayedSend: '2099-01-01T00:00:00Z' } } })
+            .expect(400)
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
+        })
+
+        it.each([
+          { params: { firstName: 'Alice' } },
+          { eventId },
+          { eventId, notificationEventType: 'permit-approved' },
+          { notificationEventType: 'invalid name' },
+        ])('rejects an API-key event send without a valid short name %j', async (body) => {
+          await request(app.getHttpServer()).post('/api/v1/notifyevent').send(body).expect(400)
+
+          expect(mockEventNotificationResolver.resolveEventId).not.toHaveBeenCalled()
+          expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
         })
 
         it('still deduplicates a full event send', async () => {
@@ -951,14 +1295,14 @@ describe('Notify Controllers', () => {
           mockNotificationDedupService.enabled = false
           await request(app.getHttpServer())
             .post('/api/v1/frontend/notifysimple/event')
-            .send({ eventShortName: 'permit-approved' })
+            .send({ notificationEventType: 'permit-approved' })
             .expect(202)
           expect(mockNotificationService.create).toHaveBeenCalledWith(
             expect.objectContaining({ eventId }),
           )
         })
 
-        it.each(['event', 'event/test'])(
+        it.each(['event', 'event/test/email', 'event/test/sms'])(
           'returns 404 for an unavailable short name on %s',
           async (route) => {
             mockEventNotificationResolver.resolveEventId.mockRejectedValueOnce(
@@ -966,10 +1310,11 @@ describe('Notify Controllers', () => {
             )
             await request(app.getHttpServer())
               .post(`/api/v1/frontend/notifysimple/${route}`)
-              .send({ eventShortName: 'unavailable' })
+              .send({ notificationEventType: 'unavailable', ...testRecipients[route] })
               .expect(404)
             expect(mockEventNotificationResolver.resolveSend).not.toHaveBeenCalled()
-            expect(mockEventNotificationResolver.resolveTestSend).not.toHaveBeenCalled()
+            expect(mockEventNotificationResolver.resolveEmailTestSend).not.toHaveBeenCalled()
+            expect(mockEventNotificationResolver.resolveSmsTestSend).not.toHaveBeenCalled()
             expect(mockNotificationService.create).not.toHaveBeenCalled()
           },
         )
@@ -996,7 +1341,7 @@ describe('Notify Controllers', () => {
 
         it('queues a test send at the priority it asks for', async () => {
           await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'], priority: 'high' })
             .expect(202)
 
@@ -1013,7 +1358,7 @@ describe('Notify Controllers', () => {
           mockFeatureFlagService.isEnabled.mockResolvedValue(false)
 
           await request(app.getHttpServer())
-            .post('/api/v1/frontend/notifysimple/event/test')
+            .post('/api/v1/frontend/notifysimple/event/test/email')
             .send({ eventId, to: ['test@example.com'], priority: 'high' })
             .expect(202)
 
@@ -2195,50 +2540,10 @@ describe('Notify Controllers', () => {
       expect(controller).toBeDefined()
     })
 
-    describe('POST /api/v1/notifyevent', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-      })
-
-      it('should return not implemented response', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent')
-          .send({ event: 'test' })
-          .expect(501)
-          .expect((res) => {
-            expect(res.body.error).toBe('Not implemented')
-          })
-      })
-    })
-
-    describe('POST /api/v1/notifyevent/preview', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer())
-          .post('/api/v1/notifyevent/preview')
-          .send({ template: 'test' })
-          .expect(501)
-      })
-    })
-
-    describe('GET /api/v1/notifyevent/types', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types').expect(501)
-      })
-
-      it('should accept query parameters', async () => {
-        return request(app.getHttpServer())
-          .get('/api/v1/notifyevent/types?limit=10&cursor=abc')
-          .expect(501)
-      })
-    })
-
-    describe('GET /api/v1/notifyevent/types/:eventTypeId', () => {
-      it('should return 501 status', async () => {
-        return request(app.getHttpServer()).get('/api/v1/notifyevent/types/event-123').expect(501)
-      })
+    it('is kept out of the published spec while events are experimental', () => {
+      const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build())
+      expect(doc.paths['/api/v1/notifysimple']).toBeDefined()
+      expect(doc.paths['/api/v1/notifyevent']).toBeUndefined()
     })
   })
 
