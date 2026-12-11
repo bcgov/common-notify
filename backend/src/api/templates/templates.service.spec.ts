@@ -603,6 +603,20 @@ describe('TemplatesService', () => {
       )
     })
 
+    it('renders a Handlebars bare section given a list without top-level item fields', async () => {
+      const template: Template = {
+        ...mockTemplate,
+        subject: 'Static subject',
+        body: '{{#notifications}}{{title}};{{/notifications}}',
+      }
+
+      const result = await service.renderTemplateContent(template, {
+        notifications: [{ title: 'A' }, { title: 'B' }],
+      })
+
+      expect(result.body).toBe('A;B;')
+    })
+
     it('should not require Handlebars variables inside a false #if branch', async () => {
       const template: Template = {
         ...mockTemplate,
@@ -1259,6 +1273,106 @@ describe('TemplatesService', () => {
       expect(result.subject).toBeUndefined()
       expect(result.body).toBe('Your code is 123456')
       expect(result.bodyType).toBe('markdown')
+    })
+
+    it('should render nested values and lists as a stored template does, not as JSON strings', async () => {
+      const result = await service.previewTemplateBody({
+        body: 'Hi {{user.firstName}}{{#each items}} [{{this}}]{{/each}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.HANDLEBARS,
+        params: { user: { firstName: 'Molly' }, items: ['a', 'b'] },
+      })
+
+      expect(result.body).toBe('Hi Molly [a] [b]')
+    })
+
+    it('should loop over a list in a Mustache section', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#items}}<{{.}}>{{/items}}{{^empty}}none{{/empty}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.MUSTACHE,
+        params: { items: ['a', 'b'], empty: [] },
+      })
+
+      expect(result.body).toBe('<a><b>none')
+    })
+
+    it('should loop over a list with #each in an MJML body', async () => {
+      const result = await service.previewTemplateBody({
+        body: `
+          <mjml>
+            <mj-body>
+              <mj-section>
+                <mj-column>
+                  <mj-text>{{#each address}}<p>{{this}}</p>{{/each}}</mj-text>
+                </mj-column>
+              </mj-section>
+            </mj-body>
+          </mjml>
+        `,
+        subject: 'Address',
+        channelCode: NotificationChannel.EMAIL,
+        engineCode: TemplateEngine.MJML,
+        params: { address: ['123 Main St', 'Victoria BC'] },
+      })
+
+      expect(result.body).toContain('<p>123 Main St</p>')
+      expect(result.body).toContain('<p>Victoria BC</p>')
+    })
+
+    // The preview sends a loop whose body uses names as a list of objects, one per item.
+    const notifications = [
+      { title: 'Application received', status: 'Complete', address: { city: 'Victoria' } },
+      { title: 'Document review', status: 'In progress', urgent: 'true' },
+    ]
+
+    it('should render a list of objects with #each in a Handlebars body', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#each notifications}}[{{title}}: {{this.status}}{{#if urgent}} !{{/if}} {{address.city}}]{{/each}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.HANDLEBARS,
+        params: { notifications },
+      })
+
+      expect(result.body).toBe(
+        '[Application received: Complete Victoria][Document review: In progress ! ]',
+      )
+    })
+
+    it('should render a list of objects in a Mustache section', async () => {
+      const result = await service.previewTemplateBody({
+        body: '{{#notifications}}[{{title}}: {{status}}]{{/notifications}} by {{title}}',
+        channelCode: NotificationChannel.SMS,
+        engineCode: TemplateEngine.MUSTACHE,
+        params: { notifications, title: 'Ops' },
+      })
+
+      expect(result.body).toBe(
+        '[Application received: Complete][Document review: In progress] by Ops',
+      )
+    })
+
+    it('should render a list of objects with #each in an MJML body', async () => {
+      const result = await service.previewTemplateBody({
+        body: `
+          <mjml>
+            <mj-body>
+              <mj-section>
+                <mj-column>
+                  <mj-text>{{#each notifications}}<p>{{title}} - {{status}}</p>{{/each}}</mj-text>
+                </mj-column>
+              </mj-section>
+            </mj-body>
+          </mjml>
+        `,
+        subject: 'Notifications',
+        channelCode: NotificationChannel.EMAIL,
+        engineCode: TemplateEngine.MJML,
+        params: { notifications },
+      })
+
+      expect(result.body).toContain('<p>Application received - Complete</p>')
+      expect(result.body).toContain('<p>Document review - In progress</p>')
     })
   })
 
