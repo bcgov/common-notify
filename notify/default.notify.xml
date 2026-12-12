@@ -293,6 +293,7 @@
          <column autoUpdated="false" defaultValue="null" digits="0" id="13" name="email_file_key" nullable="true" remarks="Object key of the rendition used in emails (PNG). NULL falls back to file_key." size="255" type="varchar" typeCode="12">
             <parent column="key" foreignKey="Implied Constraint" implied="true" onDeleteCascade="false" schema="notify" table="configuration"/>
          </column>
+         <column autoUpdated="false" defaultValue="true" digits="0" id="14" name="is_selectable" nullable="false" remarks="Whether a logo appears in the picker. Hidden approved legacy IDs still serve images." size="1" type="bool" typeCode="-7"/>
          <primaryKey column="id" sequenceNumberInPK="1"/>
          <index name="email_logo_pkey" unique="true">
             <column ascending="true" name="id"/>
