@@ -28,9 +28,18 @@ export interface UpsertUserResponse {
 }
 
 /**
+ * A member of the selected tenant, from CSTAR
+ */
+export interface UserDirectoryEntry {
+  /** SSO user ID */
+  externalId: string
+  displayName: string
+}
+
+/**
  * Response from get all users endpoint
  */
 export interface GetAllUsersResponse {
-  users: UserResponse[]
+  users: UserDirectoryEntry[]
   count: number
 }
