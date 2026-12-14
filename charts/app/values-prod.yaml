@@ -14,8 +14,9 @@
 global:
   #-- required for the HPAs to be rendered at all; see hpa.yaml
   autoscaling: true
-  config:
-    redisSentinels: ""
+  #-- global.config is inherited from charts/app/values.yaml. PROD previously
+  #-- pinned redisSentinels to "" for a direct connection; Sentinel is now
+  #-- enabled for PROD (CCP-6557), so it takes the base value and follows failover.
 
 backend:
   awsSms:

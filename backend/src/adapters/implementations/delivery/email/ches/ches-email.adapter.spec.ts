@@ -11,10 +11,11 @@ import type { SendEmailOptions, SendEmailResult } from '../../../../../../src/ad
 import { RedisConcurrencyLimiter } from '../../../../../../src/common/redis/concurrency-limiter'
 import { RedisCircuitBreaker } from '../../../../../../src/common/redis/circuit-breaker'
 import { TransientDeliveryError } from '../../../../../../src/adapters/delivery-errors'
-import { createRedisClient } from '../../../../../../src/queue/redis-connection'
+import { createSendPathRedisClient } from '../../../../../../src/queue/redis-connection'
 
-vi.mock('../../../../../../src/queue/redis-connection', () => ({
-  createRedisClient: vi.fn(() => ({ quit: vi.fn().mockResolvedValue('OK') })),
+vi.mock('../../../../../../src/queue/redis-connection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../../../src/queue/redis-connection')>()),
+  createSendPathRedisClient: vi.fn(() => ({ quit: vi.fn().mockResolvedValue('OK') })),
 }))
 
 const fetchMock = vi.fn()
@@ -918,7 +919,7 @@ describe('ChesEmailTransport', () => {
 
     it('holds startup until the limiter can reach Redis, so the first sends are limited', async () => {
       const handlers: Record<string, () => void> = {}
-      vi.mocked(createRedisClient).mockReturnValueOnce({
+      vi.mocked(createSendPathRedisClient).mockReturnValueOnce({
         status: 'connecting',
         once: vi.fn((event: string, handler: () => void) => (handlers[event] = handler)),
         quit: vi.fn().mockResolvedValue('OK'),

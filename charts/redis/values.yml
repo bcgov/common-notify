@@ -65,7 +65,20 @@ master:
     maxUnavailable: ""
 replica:
   shareProcessNamespace: true
-  replicaCount: 2
+  # Sentinel needs 3 nodes: with quorum 2, losing one still leaves a
+  # quorum that can elect a new master. 2 nodes cannot.
+  replicaCount: 3
+  # `hard`, not the chart's default `soft`. Quorum only survives a host failure
+  # if the nodes are on different hosts, and `soft` is a preference the scheduler
+  # may ignore - PROD had the master and a replica on the same node under it.
+  podAntiAffinityPreset: hard
+  # Under Sentinel the node PDB comes from `coalesce .Values.pdb .Values.replica.pdb`
+  # (templates/sentinel/pdb.yaml) - master.pdb is NOT consulted. maxUnavailable: 1
+  # keeps quorum (2 of 3) while still letting a node drain proceed.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   podSecurityContext:
     enabled: true
     fsGroup: null
@@ -92,8 +105,14 @@ replica:
       cpu: 500m
       memory: 1Gi
 sentinel:
-  enabled: false
+  enabled: true
   quorum: 2
+  # Chart default is 60000. Lowered because the redis liveness probe restarts a
+  # hung container in ~30s, so at 60s kubelet always won the race and Sentinel
+  # never promoted. 10s decides first and bounds an unplanned outage to ~10-15s.
+  # Safe to be this low here: the dataset is ~4MB, so a needless failover costs
+  # almost nothing. failoverTimeout and parallelSyncs stay at chart defaults.
+  downAfterMilliseconds: 10000
   podSecurityContext:
     enabled: true
     fsGroup: null

@@ -13,6 +13,7 @@ import { TwilioSmsTransport } from '../../src/adapters/implementations/delivery/
 import { AcsSmsTransport } from '../../src/adapters/implementations/delivery/sms/acs/acs-sms.adapter'
 import { AwsSmsTransport } from '../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
 import { SmsCircuitBreaker } from '../../src/adapters/implementations/delivery/sms/sms-circuit-breaker'
+import { SmsSendPacer } from '../../src/adapters/implementations/delivery/sms/sms-send-pacer'
 
 describe('AdaptersModule', () => {
   it('forRoot returns dynamic module with all adapters and maps', () => {
@@ -20,8 +21,9 @@ describe('AdaptersModule', () => {
 
     expect(dynamic.module).toBe(AdaptersModule)
     expect(dynamic.global).toBe(true)
-    expect(dynamic.providers).toHaveLength(13)
+    expect(dynamic.providers).toHaveLength(14)
     expect(dynamic.providers).toContain(SmsCircuitBreaker)
+    expect(dynamic.providers).toContain(SmsSendPacer)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER)
     expect(dynamic.exports).toContain(SMS_ADAPTER)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER_MAP)
