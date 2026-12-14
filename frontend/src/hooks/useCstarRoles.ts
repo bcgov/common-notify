@@ -7,7 +7,7 @@ import { CstarRole } from '@/enum/cstar-role.enum'
  * for branching UI on them.
  *
  * Roles are re-fetched whenever the selected tenant changes and stored on
- * `state.user.current.cstarRoles`, so this hook always reflects the active
+ * `state.user.cstarRoles`, so this hook always reflects the active
  * tenant. Use it to know exactly which role the user has and change what is
  * displayed on a page accordingly.
  */
@@ -35,7 +35,7 @@ const ROLE_PRIORITY: readonly CstarRole[] = [
 ]
 
 export function useCstarRoles(): CstarRolesInfo {
-  const cstarRoles = useAppSelector((state) => state.user.current?.cstarRoles)
+  const cstarRoles = useAppSelector((state) => state.user.cstarRoles)
 
   return useMemo(() => {
     const roles = (cstarRoles ?? []) as CstarRole[]
