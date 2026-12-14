@@ -97,7 +97,15 @@ export function channelsInScope(filters: ListQueryFilter[]): string[] {
 
 type TenantRef = Pick<
   Tenant,
-  'id' | 'name' | 'status' | 'disabledReason' | 'disabledAt' | 'disabledBy' | 'disabledByName'
+  | 'id'
+  | 'name'
+  | 'ministryName'
+  | 'description'
+  | 'status'
+  | 'disabledReason'
+  | 'disabledAt'
+  | 'disabledBy'
+  | 'disabledByName'
 >
 
 interface LimitRow {
@@ -859,6 +867,8 @@ function toUsageRow(
   return {
     tenantId: tenant.id,
     tenantName: tenant.name,
+    ministryName: tenant.ministryName ?? null,
+    description: tenant.description ?? null,
     sendingEnabled: tenant.status !== TENANT_DISABLED,
     disabledReason: tenant.disabledReason ?? null,
     disabledAt: tenant.disabledAt ? new Date(tenant.disabledAt).toISOString() : null,

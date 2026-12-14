@@ -322,6 +322,18 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
   ): ParsedListQuery => ({ ...paging, sorts: [], filters })
   const smsOnly = [{ field: 'channel', operator: 'in' as const, value: ['SMS'] }]
 
+  it.each([
+    { ministryName: 'Environment', description: 'Park notifications' },
+    { ministryName: null, description: null },
+  ])('returns tenant metadata on every channel row: %j', async (metadata) => {
+    const { service } = setup({ tenants: [{ ...parks, ...metadata }] })
+
+    const { data } = await service.getAllTenantsUsage(parsed())
+
+    expect(data).toHaveLength(2)
+    for (const row of data) expect(row).toMatchObject({ tenantId: parks.id, ...metadata })
+  })
+
   it('lists every CSTAR tenant', async () => {
     const { service, tenantQb } = setup()
 
@@ -370,6 +382,8 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
     expect(data.find((row) => row.tenantId === 't-2' && row.channel === 'SMS')).toEqual({
       tenantId: 't-2',
       tenantName: 'Roads',
+      ministryName: null,
+      description: null,
       channel: 'SMS',
       sendingEnabled: false,
       disabledReason: 'Unpaid invoice',
