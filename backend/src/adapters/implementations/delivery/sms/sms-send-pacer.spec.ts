@@ -27,7 +27,7 @@ describe('SmsSendPacer', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
   })
 
-  it('reserves the sending number’s next slot, one per 1/rate seconds', async () => {
+  it('reserves the sending number’s next slot, spaced a quarter wider than 1/rate', async () => {
     redisEval.mockResolvedValue(0)
 
     await pacer(4).waitForSlot('+15551234567')
@@ -36,7 +36,7 @@ describe('SmsSendPacer', () => {
       expect.any(String),
       1,
       smsPaceKey('+15551234567'),
-      250,
+      313,
       30_000,
     )
   })
