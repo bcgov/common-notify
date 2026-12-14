@@ -43,7 +43,7 @@ function setup(overrides = {}, roles = ['NOTIFY_OPERATIONS_ADMIN']) {
   mocks.state = {
     usage: usageState,
     tenant: { selectedTenant: { id: 'tenant' } },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
   }
   return render(<UsageLimits />)
 }

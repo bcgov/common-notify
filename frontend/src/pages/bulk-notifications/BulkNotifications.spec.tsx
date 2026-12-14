@@ -267,7 +267,8 @@ function makeStore(cstarRoles: string[] = ['NOTIFY_OPERATIONS_ADMIN']) {
         showTenantModal: false,
       },
       user: {
-        current: { cstarRoles } as any,
+        current: null,
+        cstarRoles,
         isLoading: false,
         rolesLoading: false,
         rolesTenantId: null,

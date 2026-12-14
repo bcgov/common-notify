@@ -208,7 +208,7 @@ describe('Dashboard with CodeTables', () => {
     const store = createStore({
       ...preloadedState,
       notification: { ...baseNotificationState, hasLoaded: true, hasNoData: true },
-      user: { current: { cstarRoles: ['NOTIFY_TEMPLATE_EDITOR'] } },
+      user: { cstarRoles: ['NOTIFY_TEMPLATE_EDITOR'] },
     })
 
     render(
