@@ -21,6 +21,8 @@ import { StatusBadge } from './StatusBadge'
 import GenericModal from './GenericModal'
 import ConfirmDialog from './ConfirmDialog'
 import FeatureFlagHistoryModal from './FeatureFlagHistoryModal'
+import TenantFlagSelect from './TenantFlagSelect'
+import type { TenantSelection } from './TenantFlagSelect'
 
 /**
  * Feature Flag Admin Component
@@ -37,7 +39,6 @@ import FeatureFlagHistoryModal from './FeatureFlagHistoryModal'
 const FeatureFlagAdmin: FC = () => {
   const dispatch = useAppDispatch()
   const flags = useAppSelector(selectAllFeatureFlagsList)
-  const tenants = useAppSelector((state) => state.adminTenants.items)
   const loading = useAppSelector(selectFeatureFlagsLoading)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
@@ -66,7 +67,10 @@ const FeatureFlagAdmin: FC = () => {
 
   // Helper: Get tenant name by ID
   const getTenantName = (tenantId: string): string => {
-    return tenants.find((t) => t.id === tenantId)?.name || `Unknown (${tenantId.slice(0, 8)}...)`
+    return (
+      flags.find((flag) => flag.tenantId === tenantId)?.tenant?.name ||
+      `Unknown (${tenantId.slice(0, 8)}...)`
+    )
   }
 
   const getFlagName = (flag: FeatureFlag): string => flag.flagCode?.displayName || flag.code
@@ -221,11 +225,14 @@ function CreateFlagFormModal({
   onCancel: () => void
 }>) {
   const dispatch = useAppDispatch()
-  const tenants = useAppSelector((state) => state.adminTenants.items)
   const flags = useAppSelector(selectAllFeatureFlagsList)
   const [code, setCode] = useState('')
   const [enabled, setEnabled] = useState(true)
-  const [tenantId, setTenantId] = useState('')
+  const [tenantSelection, setTenantSelection] = useState<TenantSelection>({
+    query: '',
+    tenant: null,
+  })
+  const tenantId = tenantSelection.tenant?.id ?? ''
   const [loading, setLoading] = useState(false)
 
   // Extract unique feature codes from all flags
@@ -238,12 +245,17 @@ function CreateFlagFormModal({
     if (!isOpen) {
       setCode('')
       setEnabled(true)
-      setTenantId('')
+      setTenantSelection({ query: '', tenant: null })
     }
   }, [isOpen])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    if (tenantSelection.query.trim() && !tenantSelection.tenant) {
+      showErrorToast('Select a tenant from the results or choose Global (All Tenants).')
+      return
+    }
 
     if (!code.trim()) {
       showErrorToast('Feature code is required')
@@ -257,12 +269,13 @@ function CreateFlagFormModal({
           code: code.trim(),
           enabled,
           tenantId: tenantId || undefined,
+          ...(tenantSelection.tenant ? { tenant: tenantSelection.tenant } : {}),
         }),
       ).unwrap()
       showSuccessToast('Feature flag created successfully')
       setCode('')
       setEnabled(true)
-      setTenantId('')
+      setTenantSelection({ query: '', tenant: null })
       onSuccess()
     } catch (err) {
       let errorMessage = 'Failed to create feature flag'
@@ -334,19 +347,7 @@ function CreateFlagFormModal({
         <label htmlFor="tenantId" className="form-label">
           Tenants <span className="text-muted">(optional)</span>
         </label>
-        <select
-          id="tenantId"
-          className="form-select"
-          value={tenantId}
-          onChange={(e) => setTenantId(e.target.value)}
-        >
-          <option value="">Global (All Tenants)</option>
-          {tenants.map((tenant) => (
-            <option key={tenant.id} value={tenant.id}>
-              {tenant.name}
-            </option>
-          ))}
-        </select>
+        {isOpen && <TenantFlagSelect value={tenantSelection} onChange={setTenantSelection} />}
         <small className="form-text text-muted">
           Leave empty to create a global flag, or select a specific tenant for an override
         </small>

@@ -6,7 +6,7 @@ import { vi } from 'vitest'
 import { EventsService } from './events.service'
 import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
-import { ProvisionedPhoneNumber } from './entities/provisioned-phone-number.entity'
+import { SmsNumbersService } from '../sms-numbers/sms-numbers.service'
 import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { EventChannelRecipient } from './entities/event-channel-recipient.entity'
@@ -35,6 +35,7 @@ describe('EventsService', () => {
       id: eventId,
       tenantId,
       name: 'Graduates Outcome Survey',
+      eventShortName: 'graduates-survey',
       description: 'Sent to graduates',
       channelSettings,
       createdAt: new Date(),
@@ -114,7 +115,7 @@ describe('EventsService', () => {
   }
 
   /** Unset by default, so getMaxRecipients falls back to its built-in 100. */
-  const mockProvisionedPhoneNumberRepository = { findOne: vi.fn() }
+  const mockSmsNumbersService = { resolveSenderNumber: vi.fn() }
   const mockFeatureFlagService = { getFlagsForTenant: vi.fn() }
   const mockTenantSettingsService = { findByTenantId: vi.fn() }
 
@@ -174,10 +175,7 @@ describe('EventsService', () => {
         EventsService,
         { provide: FeatureFlagService, useValue: mockFeatureFlagService },
         { provide: TenantSettingsService, useValue: mockTenantSettingsService },
-        {
-          provide: getRepositoryToken(ProvisionedPhoneNumber),
-          useValue: mockProvisionedPhoneNumberRepository,
-        },
+        { provide: SmsNumbersService, useValue: mockSmsNumbersService },
         PhoneNumberService,
         { provide: getRepositoryToken(NotifyEvent), useValue: mockEventRepository },
         {
@@ -222,51 +220,88 @@ describe('EventsService', () => {
   })
 
   describe('tenant SMS sender', () => {
-    it('returns the tenant number even before SMS settings exist', async () => {
+    it('shows the number a send would use, even before SMS settings exist', async () => {
       mockEventRepository.findOne.mockResolvedValue(buildEvent())
-      mockProvisionedPhoneNumberRepository.findOne.mockResolvedValue({
-        id: 'number-1',
-        phoneNumber: '+15551234567',
-      })
+      mockSmsNumbersService.resolveSenderNumber.mockResolvedValue('+15551234567')
+
       const result = await service.getEvent(tenantId, eventId)
+
       expect(result.senderPhoneNumber).toBe('+15551234567')
       expect(result.smsSettings).toBeNull()
-      expect(mockProvisionedPhoneNumberRepository.findOne).toHaveBeenCalledWith({
-        where: { tenantId, isDeleted: false },
-      })
+      expect(mockSmsNumbersService.resolveSenderNumber).toHaveBeenCalledWith(tenantId)
     })
 
-    it('reads a replacement number from the same tenant record without event changes', async () => {
+    it('follows the tenant number as it changes, storing nothing on the event', async () => {
       mockEventRepository.findOne.mockResolvedValue(buildEvent())
-      mockProvisionedPhoneNumberRepository.findOne
-        .mockResolvedValueOnce({ id: 'number-1', phoneNumber: '+15551234567' })
-        .mockResolvedValueOnce({ id: 'number-1', phoneNumber: '+12505551234' })
+      mockSmsNumbersService.resolveSenderNumber
+        .mockResolvedValueOnce('+15551234567')
+        .mockResolvedValueOnce('+12505551234')
       expect((await service.getEvent(tenantId, eventId)).senderPhoneNumber).toBe('+15551234567')
       expect((await service.getEvent(tenantId, eventId)).senderPhoneNumber).toBe('+12505551234')
       expect(mockManager.save).not.toHaveBeenCalled()
     })
 
-    it('returns no sender when the tenant has no live allocation', async () => {
+    it('returns no sender when none can be resolved', async () => {
       mockEventRepository.findOne.mockResolvedValue(buildEvent())
-      mockProvisionedPhoneNumberRepository.findOne.mockResolvedValue(null)
+      mockSmsNumbersService.resolveSenderNumber.mockResolvedValue(null)
       expect((await service.getEvent(tenantId, eventId)).senderPhoneNumber).toBeNull()
     })
   })
 
   describe('createEvent', () => {
+    it('rejects a short name taken by a live event in the tenant', async () => {
+      mockQueryBuilder.getOne.mockResolvedValueOnce(null).mockResolvedValueOnce(buildEvent())
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'GRADUATES-SURVEY' }),
+      ).rejects.toMatchObject({
+        response: { code: 'EVENT_SHORT_NAME_EXISTS', field: 'eventShortName', statusCode: 409 },
+      })
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('event.tenantId = :tenantId', {
+        tenantId,
+      })
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('event.isDeleted = false')
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'LOWER(event.eventShortName) = :eventShortName',
+        { eventShortName: 'graduates-survey' },
+      )
+      expect(mockEventRepository.save).not.toHaveBeenCalled()
+    })
+
+    it('maps a concurrent short-name conflict to a field-specific 409', async () => {
+      mockQueryBuilder.getOne.mockResolvedValue(null)
+      mockEventRepository.create.mockReturnValueOnce(buildEvent())
+      mockEventRepository.save.mockRejectedValueOnce({
+        code: '23505',
+        constraint: 'uq_notification_event_tenant_short_name',
+      })
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'graduates-survey' }),
+      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS', statusCode: 409 } })
+    })
+
+    it('does not misreport unrelated unique violations as name conflicts', async () => {
+      mockEventRepository.create.mockReturnValueOnce(buildEvent())
+      const error = { code: '23505', constraint: 'pk_notification_event' }
+      mockEventRepository.save.mockRejectedValueOnce(error)
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'new-event' }),
+      ).rejects.toBe(error)
+    })
+
     it('creates an event that starts as a DRAFT with no channels', async () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
       mockEventRepository.create.mockReturnValueOnce(buildEvent())
 
       const result = await service.createEvent(
         tenantId,
-        { name: '  Graduates Outcome Survey  ' },
+        { name: '  Graduates Outcome Survey  ', eventShortName: '  Graduates-Survey  ' },
         'user-guid',
       )
 
       expect(mockEventRepository.create).toHaveBeenCalledWith({
         tenantId,
         name: 'Graduates Outcome Survey',
+        eventShortName: 'graduates-survey',
         description: null,
         createdBy: 'user-guid',
         updatedBy: 'user-guid',
@@ -281,7 +316,10 @@ describe('EventsService', () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(buildEvent())
 
       await expect(
-        service.createEvent(tenantId, { name: 'Graduates Outcome Survey' }),
+        service.createEvent(tenantId, {
+          name: 'Graduates Outcome Survey',
+          eventShortName: 'survey',
+        }),
       ).rejects.toThrow(ConflictException)
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
@@ -293,12 +331,13 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(
         Object.assign(new Error('duplicate key value violates unique constraint'), {
           code: '23505',
+          constraint: 'uq_notification_event_tenant_name',
         }),
       )
 
-      await expect(service.createEvent(tenantId, { name: 'Survey' })).rejects.toThrow(
-        ConflictException,
-      )
+      await expect(
+        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+      ).rejects.toThrow(ConflictException)
     })
 
     it('propagates a save failure that is not a unique violation', async () => {
@@ -306,13 +345,40 @@ describe('EventsService', () => {
       mockEventRepository.create.mockReturnValueOnce({ tenantId, name: 'Survey' })
       mockEventRepository.save.mockRejectedValueOnce(new Error('connection terminated'))
 
-      await expect(service.createEvent(tenantId, { name: 'Survey' })).rejects.toThrow(
-        'connection terminated',
-      )
+      await expect(
+        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+      ).rejects.toThrow('connection terminated')
     })
   })
 
   describe('updateEvent', () => {
+    it('normalizes and returns a changed short name', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      mockQueryBuilder.getOne.mockResolvedValueOnce(null)
+      const result = await service.updateEvent(tenantId, eventId, {
+        eventShortName: '  Alumni-Survey  ',
+      })
+      expect(result.eventShortName).toBe('alumni-survey')
+    })
+
+    it('rejects a short name belonging to another event', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...buildEvent(), id: 'other-event' })
+      await expect(
+        service.updateEvent(tenantId, eventId, { eventShortName: 'taken' }),
+      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS' } })
+      expect(mockEventRepository.save).not.toHaveBeenCalled()
+    })
+
+    it('does not check uniqueness when only the input case changes', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      const result = await service.updateEvent(tenantId, eventId, {
+        eventShortName: 'GRADUATES-SURVEY',
+      })
+      expect(mockQueryBuilder.getOne).not.toHaveBeenCalled()
+      expect(result.eventShortName).toBe('graduates-survey')
+    })
+
     it('renames the event and replaces its description', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
@@ -359,6 +425,7 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(
         Object.assign(new Error('duplicate key value violates unique constraint'), {
           code: '23505',
+          constraint: 'uq_notification_event_tenant_name',
         }),
       )
 
@@ -1439,7 +1506,6 @@ describe('EventsService', () => {
         channelCode: NotificationChannel.SMS,
         active: false,
         templateId: null,
-        fromPhoneNumberId: null,
         recipients: [],
         isDeleted: false,
         ...overrides,
@@ -1547,25 +1613,8 @@ describe('EventsService', () => {
       })
     })
 
-    it('rejects activating the channel while no sender number is claimed', async () => {
-      // A stale event association cannot substitute for a current tenant allocation.
-      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([smsSetting()]))
-      mockTemplatesRepository.findById.mockResolvedValueOnce(smsTemplate)
-
-      await expect(
-        service.updateSmsChannelSetting(tenantId, eventId, {
-          active: true,
-          templateId,
-          to: ['250 555 1234'],
-        }),
-      ).rejects.toThrow(/sender phone number/)
-      expect(mockManager.transaction).not.toHaveBeenCalled()
-    })
-
     it('rejects activating the channel with no template', async () => {
-      mockEventRepository.findOne.mockResolvedValueOnce(
-        buildEvent([smsSetting({ fromPhoneNumberId: 'number-uuid-1' })]),
-      )
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([smsSetting()]))
 
       await expect(
         service.updateSmsChannelSetting(tenantId, eventId, {
@@ -1578,9 +1627,7 @@ describe('EventsService', () => {
     })
 
     it('rejects activating the channel with no recipients', async () => {
-      mockEventRepository.findOne.mockResolvedValueOnce(
-        buildEvent([smsSetting({ fromPhoneNumberId: 'number-uuid-1' })]),
-      )
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([smsSetting()]))
       mockTemplatesRepository.findById.mockResolvedValueOnce(smsTemplate)
 
       await expect(
@@ -1590,13 +1637,8 @@ describe('EventsService', () => {
     })
 
     it('switches the channel on when the submitted settings are complete', async () => {
-      mockProvisionedPhoneNumberRepository.findOne.mockResolvedValue({
-        id: 'number-uuid-1',
-        phoneNumber: '+15551234567',
-        tenantId,
-        isDeleted: false,
-      })
-      const claimed = smsSetting({ fromPhoneNumberId: 'number-uuid-1' })
+      // No sender to set: a send uses the tenant's SMS number.
+      const claimed = smsSetting()
       mockEventRepository.findOne
         .mockResolvedValueOnce(buildEvent([claimed]))
         .mockResolvedValueOnce(
@@ -1621,9 +1663,7 @@ describe('EventsService', () => {
         to: ['250 555 1234'],
       })
 
-      expect(savedSetting()).toEqual(
-        expect.objectContaining({ active: true, templateId, fromPhoneNumberId: 'number-uuid-1' }),
-      )
+      expect(savedSetting()).toEqual(expect.objectContaining({ active: true, templateId }))
       expect(result.channelCodes).toEqual([NotificationChannel.SMS])
       expect(result.smsSettings).toEqual({ active: true, templateId, to: ['+12505551234'] })
       expect(result.status).toBe(EventStatus.ACTIVE)

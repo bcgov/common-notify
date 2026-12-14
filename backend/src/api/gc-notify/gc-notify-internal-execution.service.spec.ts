@@ -20,6 +20,7 @@ import { TenantsService } from '../admin/tenants/tenants.service'
 import { EventNotificationResolver } from '../events/event-notification.resolver'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
 import { QueueName } from '../../enum/queue-name.enum'
+import { FeatureFlagService } from '../feature-flag/feature-flag.service'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
 import { TemplateEngine } from '../../enum/template-engine.enum'
 
@@ -38,6 +39,7 @@ describe('GcNotifyInternalExecutionService', () => {
     update: ReturnType<typeof vi.fn>
     findOne: ReturnType<typeof vi.fn>
     findAll: ReturnType<typeof vi.fn>
+    findInternationalSmsError: ReturnType<typeof vi.fn>
   }
   let mockNotificationRequestDetailService: {
     createPending: ReturnType<typeof vi.fn>
@@ -81,6 +83,7 @@ describe('GcNotifyInternalExecutionService', () => {
       update: vi.fn(),
       findOne: vi.fn(),
       findAll: vi.fn(),
+      findInternationalSmsError: vi.fn().mockResolvedValue(null),
     }
     mockNotificationRequestDetailService = { createPending: vi.fn(), updateStatus: vi.fn() }
     mockConfigurationRepository = { findOne: vi.fn().mockResolvedValue(null) }
@@ -132,6 +135,7 @@ describe('GcNotifyInternalExecutionService', () => {
         { provide: NotificationDedupService, useValue: mockNotificationDedupService },
         { provide: EventNotificationResolver, useValue: {} },
         { provide: TenantsService, useValue: { assertCanSend: vi.fn() } },
+        { provide: FeatureFlagService, useValue: {} },
         NotifySubmissionService,
       ],
     }).compile()
@@ -213,7 +217,8 @@ describe('GcNotifyInternalExecutionService', () => {
       expect(mockIngestionQueue.add).toHaveBeenCalledWith(
         'notification-ingestion',
         expect.objectContaining({ notifyId: 'notif-1', tenantId: TENANT_ID }),
-        expect.objectContaining({ jobId: 'notif-1' }),
+        // Always normal: without a priority it would be processed ahead of every prioritised job.
+        expect.objectContaining({ jobId: 'notif-1', priority: 10 }),
       )
       expect(mockNotificationService.update).toHaveBeenCalledWith(
         'notif-1',
@@ -1138,6 +1143,39 @@ describe('GcNotifyInternalExecutionService', () => {
       })
     })
 
+    it('rejects an international number the tenant may not send to, before accepting it', async () => {
+      mockTemplatesRepository.findById.mockResolvedValue({
+        id: 'tpl-2',
+        version: 1,
+        channelCode: NotificationChannel.SMS,
+      })
+      mockTemplatesService.renderTemplateContent.mockResolvedValue({
+        body: 'Your code is 123456',
+        bodyType: 'text',
+      })
+      mockNotificationService.findInternationalSmsError.mockResolvedValue(
+        'SMS cannot be sent to international number(s): +12065550123.',
+      )
+
+      await expect(
+        service.sendSms({ ...body, phone_number: '+12065550123' }, TENANT_ID),
+      ).rejects.toMatchObject({
+        response: {
+          errors: [
+            {
+              error: 'ValidationError',
+              message: 'SMS cannot be sent to international number(s): +12065550123.',
+            },
+          ],
+        },
+      })
+      expect(mockNotificationService.findInternationalSmsError).toHaveBeenCalledWith(TENANT_ID, [
+        '+12065550123',
+      ])
+      expect(mockNotificationService.create).not.toHaveBeenCalled()
+      expect(mockIngestionQueue.add).not.toHaveBeenCalled()
+    })
+
     it('renders the template and returns a GC Notify-shaped SMS response', async () => {
       mockTemplatesRepository.findById.mockResolvedValue({
         id: 'tpl-2',
@@ -1166,6 +1204,13 @@ describe('GcNotifyInternalExecutionService', () => {
       expect(mockTemplatesService.renderTemplateContent).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'tpl-2', engineCode: TemplateEngine.GC_NOTIFY_NATIVE }),
         body.personalisation,
+      )
+
+      await flushMicrotasks()
+      expect(mockIngestionQueue.add).toHaveBeenCalledWith(
+        'notification-ingestion',
+        expect.objectContaining({ notifyId: 'notif-2' }),
+        expect.objectContaining({ jobId: 'notif-2', priority: 10 }),
       )
     })
 

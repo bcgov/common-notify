@@ -107,6 +107,12 @@ export class EventSmsSettingsDto {
  * DTO for event responses from the API
  */
 export class EventResponseDto {
+  /**
+   * Tenant-unique integration identifier.
+   * @example "permit-approved"
+   */
+  eventShortName: string
+
   /** Tenant-assigned SMS sender on detail responses when the SMS feature is enabled, even before configuration. */
   senderPhoneNumber?: string | null
 

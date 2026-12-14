@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import MarkdownIt from 'markdown-it'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
+import { toEmailHtml } from '../../services/rendering/email-body-html'
 import { EmailLogoService } from '../email-logo/email-logo.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
 import { Template } from './entities/template.entity'
@@ -44,12 +44,6 @@ const DEFAULT_HEADER_TITLE = ''
 
 @Injectable()
 export class EmailTemplateLayoutService {
-  private readonly markdown = new MarkdownIt({
-    html: false,
-    linkify: true,
-    typographer: true,
-  })
-
   constructor(
     private readonly tenantSettingsService: TenantSettingsService,
     private readonly emailLogoService: EmailLogoService,
@@ -166,8 +160,8 @@ export class EmailTemplateLayoutService {
     }
 
     if (bodyType === 'markdown') {
-      // This pre-conversion is reached only when a logo is actually being injected.
-      return this.markdown.render(body)
+      // The same converter the preview uses, so a sent email keeps the preview's line breaks.
+      return toEmailHtml(body, 'markdown')
     }
 
     return this.escapeHtml(body).replace(/\r?\n/g, '<br>\n')

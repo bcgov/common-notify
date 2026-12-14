@@ -16,6 +16,9 @@ function parseSentinels(value?: string): { host: string; port: number }[] | unde
   return sentinels.length > 0 ? sentinels : undefined
 }
 
+/** The prefix on every SMS body and email subject, by ENVIRONMENT. */
+const ENVIRONMENT_PREFIXES: Record<string, string> = { dev: '[DEV]', test: '[TEST]' }
+
 export default function configuration() {
   const defaultEmailFrom = process.env.DEFAULT_EMAIL_FROM || 'notify_noreply@gov.bc.ca'
   const defaultSmsFrom = process.env.DEFAULT_SMS_FROM_NUMBER || '+15551234567'
@@ -143,6 +146,14 @@ export default function configuration() {
         process.env.CSTAR_USER_TENANTS_CACHE_TTL_MS || '15000',
         10,
       ),
+      // Service account (client credentials) for the CSTAR routes that run with no user
+      // present - resolving a saved CSTAR group's members at send time. CSTAR accepts it
+      // only on GET tenants/{id}/groups and GET tenants/{id}/groups/{groupId}/users, and
+      // only once the Notify shared service has allowServiceAccounts enabled with this
+      // client as its serviceAccountClientIdentifier.
+      tokenUrl: process.env.CSTAR_TOKEN_URL,
+      clientId: process.env.CSTAR_CLIENT_ID,
+      clientSecret: process.env.CSTAR_CLIENT_SECRET,
     },
 
     // Twilio SMS Service
@@ -157,10 +168,26 @@ export default function configuration() {
       fromNumber: process.env.ACS_FROM_NUMBER || defaultSmsFrom,
     },
 
+    // AWS End User Messaging SMS
+    awsSms: {
+      region: process.env.AWS_REGION || 'ca-central-1',
+      // Where the access key Secret is mounted; unset (local dev) logs SMS instead of sending.
+      credentialsDir: process.env.AWS_SMS_CREDENTIALS_DIR,
+      fromNumber: defaultSmsFrom,
+      // AWS's messages-per-second limit for each sending number; 0 sends unpaced.
+      sendsPerSecondPerNumber: Number.parseInt(
+        process.env.SMS_SENDS_PER_SECOND_PER_NUMBER || '1',
+        10,
+      ),
+    },
+
     // Delivery Adapter Selection
     delivery: {
       email: process.env.DELIVERY_EMAIL_ADAPTER || 'ches',
-      sms: process.env.DELIVERY_SMS_ADAPTER || 'acs',
+      sms: process.env.DELIVERY_SMS_ADAPTER || 'aws',
+      // Marks DEV/TEST sends on SMS bodies and email subjects; empty in PROD
+      environmentPrefix:
+        ENVIRONMENT_PREFIXES[(process.env.ENVIRONMENT || '').trim().toLowerCase()] ?? '',
     },
 
     // Load-test-only switches. MUST stay false outside DEV / ephemeral PR dev envs.
@@ -171,6 +198,13 @@ export default function configuration() {
     // Hard-gated to non-test/prod namespaces: all environments run NODE_ENV=production,
     // so the namespace (…-dev / …-test / …-prod) is the reliable discriminator. Even if
     // LOADTEST_AUTOBIND_ENABLED were somehow set in test/prod, this stays false there.
+    smsNumbers: {
+      // Dev, test and PR environments all send from DEFAULT_SMS_FROM_NUMBER, so approving a
+      // tenant's number request there can assign it. Gated on the namespace like loadtest below:
+      // NODE_ENV is 'production' everywhere.
+      defaultNumberAssignable: !(process.env.NAMESPACE || '').includes('-prod'),
+    },
+
     loadtest: {
       autobindEnabled:
         process.env.LOADTEST_AUTOBIND_ENABLED === 'true' &&
@@ -224,6 +258,12 @@ export default function configuration() {
       ),
       jobRetries: Number.parseInt(process.env.JOB_RETRIES || '3', 10),
       jobBackoffDelay: Number.parseInt(process.env.JOB_BACKOFF_DELAY || '2000', 10),
+      // BullMQ job priority per send priority; lower is processed first. See job-priority.ts.
+      priority: {
+        high: Number.parseInt(process.env.QUEUE_PRIORITY_HIGH || '5', 10),
+        normal: Number.parseInt(process.env.QUEUE_PRIORITY_NORMAL || '10', 10),
+        low: Number.parseInt(process.env.QUEUE_PRIORITY_LOW || '15', 10),
+      },
     },
 
     // Identical sends (same tenant, recipients and content) within this window are answered with

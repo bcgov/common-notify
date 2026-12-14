@@ -86,8 +86,14 @@ export class TenantsController {
   }
 
   /**
-   * Get a specific tenant
+   * List tenant names for admin selectors.
    */
+  @Get('options')
+  @Roles(SsoRoleEnum.NOTIFY_ADMIN)
+  listOptions() {
+    return this.tenantsService.listOptions()
+  }
+
   @Get(':id')
   @Roles(SsoRoleEnum.NOTIFY_ADMIN)
   @ApiOperation({

@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 import type { EntityManager } from 'typeorm'
-import { ProvisionedPhoneNumber } from './entities/provisioned-phone-number.entity'
+import { SmsNumbersService } from '../sms-numbers/sms-numbers.service'
 import { NotifyEvent } from './entities/event.entity'
 import { EventChannelSetting } from './entities/event-channel-setting.entity'
 import { EventChannelRecipient } from './entities/event-channel-recipient.entity'
@@ -124,8 +124,7 @@ export class EventsService {
     private readonly templatesRepository: TemplatesRepository,
     private readonly configService: ConfigService,
     private readonly cstarApiClient: CstarApiClient,
-    @InjectRepository(ProvisionedPhoneNumber)
-    private readonly provisionedPhoneNumberRepository: Repository<ProvisionedPhoneNumber>,
+    private readonly smsNumbersService: SmsNumbersService,
     private readonly featureFlagService: FeatureFlagService,
     private readonly tenantSettingsService: TenantSettingsService,
   ) {}
@@ -205,8 +204,10 @@ export class EventsService {
   async getEvent(tenantId: string, eventId: string): Promise<EventResponseDto> {
     const event = await this.findEvent(tenantId, eventId)
     if (!(await this.isSmsEnabled(tenantId))) return this.toResponseDto(event)
-    const number = await this.findTenantPhoneNumber(tenantId)
-    return { ...this.toResponseDto(event), senderPhoneNumber: number?.phoneNumber ?? null }
+    return {
+      ...this.toResponseDto(event),
+      senderPhoneNumber: await this.smsNumbersService.resolveSenderNumber(tenantId),
+    }
   }
 
   private async isSmsEnabled(tenantId: string): Promise<boolean> {
@@ -242,12 +243,6 @@ export class EventsService {
     }
   }
 
-  private findTenantPhoneNumber(tenantId: string) {
-    return this.provisionedPhoneNumberRepository.findOne({
-      where: { tenantId, isDeleted: false },
-    })
-  }
-
   /**
    * Create a new event
    * @param tenantId The tenant ID
@@ -260,16 +255,22 @@ export class EventsService {
     userId: string = 'system',
   ): Promise<EventResponseDto> {
     const name = createDto.name.trim()
+    const eventShortName = createDto.eventShortName.trim().toLowerCase()
 
     const existing = await this.findByName(tenantId, name)
     if (existing) {
       throw new ConflictException(`Event name "${name}" already exists`)
     }
 
+    if (await this.findByShortName(tenantId, eventShortName)) {
+      throw this.shortNameConflict()
+    }
+
     const event = await this.saveUniquelyNamed(
       this.eventRepository.create({
         tenantId,
         name,
+        eventShortName,
         description: createDto.description ?? null,
         createdBy: userId,
         updatedBy: userId,
@@ -301,6 +302,15 @@ export class EventsService {
       if (existing) {
         throw new ConflictException(`Event name "${name}" already exists`)
       }
+    }
+
+    const eventShortName = updateDto.eventShortName?.trim().toLowerCase()
+    if (eventShortName !== undefined && eventShortName !== event.eventShortName) {
+      const existing = await this.findByShortName(tenantId, eventShortName)
+      if (existing && existing.id !== event.id) {
+        throw this.shortNameConflict()
+      }
+      event.eventShortName = eventShortName
     }
 
     event.name = name || event.name
@@ -456,8 +466,8 @@ export class EventsService {
    * the tab's active toggle is local until the settings are applied, so `active` arrives here
    * alongside the data it depends on.
    *
-   * The sender is resolved from the tenant's live provisioned number; the caller cannot
-   * select another tenant's number or supply a sender ID.
+   * No sender is stored: a send uses the tenant's SMS number for the active provider (see
+   * SmsNumbersService), so the caller cannot select another tenant's number or supply one.
    *
    * @param tenantId The tenant ID
    * @param eventId The event ID
@@ -487,17 +497,12 @@ export class EventsService {
     )
 
     const setting = this.findOrCreateSmsSetting(event, userId)
-    const number = await this.findTenantPhoneNumber(tenantId)
-    setting.fromPhoneNumberId = number?.id ?? null
     // Mirrors chk_event_channel_setting_active_complete, checked against the incoming `active`
     // rather than the stored one: switching the channel on requires the settings being saved
     // with it to be complete. An inactive channel can be saved half-filled.
-    if (
-      updateDto.active &&
-      (!this.hasToRecipient(recipients) || !templateId || !setting.fromPhoneNumberId)
-    ) {
+    if (updateDto.active && (!this.hasToRecipient(recipients) || !templateId)) {
       throw new BadRequestException(
-        'The SMS channel cannot be activated until a sender phone number, at least one recipient, and a template are set',
+        'The SMS channel cannot be activated until at least one recipient and a template are set',
       )
     }
 
@@ -753,8 +758,14 @@ export class EventsService {
     try {
       return await this.eventRepository.save(event)
     } catch (error) {
-      if ((error as { code?: string })?.code === PG_UNIQUE_VIOLATION) {
-        throw new ConflictException(`Event name "${name}" already exists`)
+      const pgError = error as { code?: string; constraint?: string }
+      if (pgError?.code === PG_UNIQUE_VIOLATION) {
+        if (pgError.constraint === 'uq_notification_event_tenant_short_name') {
+          throw this.shortNameConflict()
+        }
+        if (pgError.constraint === 'uq_notification_event_tenant_name') {
+          throw new ConflictException(`Event name "${name}" already exists`)
+        }
       }
       throw error
     }
@@ -770,6 +781,24 @@ export class EventsService {
       .where('event.tenantId = :tenantId', { tenantId })
       .andWhere('event.isDeleted = false')
       .andWhere('LOWER(BTRIM(event.name)) = LOWER(BTRIM(:name))', { name })
+      .getOne()
+  }
+
+  private shortNameConflict(): ConflictException {
+    return new ConflictException({
+      statusCode: 409,
+      code: 'EVENT_SHORT_NAME_EXISTS',
+      field: 'eventShortName',
+      message: 'Event Short Name already exists',
+    })
+  }
+
+  private findByShortName(tenantId: string, eventShortName: string): Promise<NotifyEvent | null> {
+    return this.eventRepository
+      .createQueryBuilder('event')
+      .where('event.tenantId = :tenantId', { tenantId })
+      .andWhere('event.isDeleted = false')
+      .andWhere('LOWER(event.eventShortName) = :eventShortName', { eventShortName })
       .getOne()
   }
 
@@ -801,6 +830,7 @@ export class EventsService {
     return {
       id: event.id,
       name: event.name,
+      eventShortName: event.eventShortName,
       description: event.description ?? '',
       channelCodes: activeChannelCodes,
       status: activeChannelCodes.length > 0 ? EventStatus.ACTIVE : EventStatus.DRAFT,

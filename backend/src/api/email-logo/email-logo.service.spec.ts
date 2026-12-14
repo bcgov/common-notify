@@ -70,13 +70,13 @@ describe('EmailLogoService', () => {
 
   it('builds an image URL against the public API gateway', () => {
     expect(service.buildPublicImageUrl('logo-id')).toBe(
-      'https://gateway.example.test/logos/logo-id/image',
+      'https://gateway.example.test/logos/logo-id/image?revision=2026-11',
     )
   })
 
   it('builds an email image URL that asks for the email rendition', () => {
     expect(service.buildEmailImageUrl('logo-id')).toBe(
-      'https://gateway.example.test/logos/logo-id/image?format=email',
+      'https://gateway.example.test/logos/logo-id/image?revision=2026-11&format=email',
     )
   })
 
@@ -90,7 +90,7 @@ describe('EmailLogoService', () => {
     })
 
     expect(service.buildPublicImageUrl('logo-id')).toBe(
-      'https://gateway.example.test/pr-123/logos/logo-id/image',
+      'https://gateway.example.test/pr-123/logos/logo-id/image?revision=2026-11',
     )
   })
 })

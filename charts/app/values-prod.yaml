@@ -14,8 +14,14 @@
 global:
   #-- required for the HPAs to be rendered at all; see hpa.yaml
   autoscaling: true
+  #-- global.config is inherited from charts/app/values.yaml. PROD previously
+  #-- pinned redisSentinels to "" for a direct connection; Sentinel is now
+  #-- enabled for PROD (CCP-6557), so it takes the base value and follows failover.
 
 backend:
+  awsSms:
+    credentialsSync:
+      keysParameter: /iam_users/notify-sms-prod_keys
   #-- requested memory per pod: room for a pod's working set under bulk-send load, below the
   #-- 512MB heap cap (backend.heapMb) so the scheduler places pods where they actually fit
   memoryRequest: 384Mi

@@ -11,6 +11,7 @@ import { IEmailTransport } from '../../adapters'
 import { AttachmentResolverService } from '../../api/notify/services/attachment-resolver.service'
 import { MergeBatchRunner } from './merge-batch-runner'
 import { DeliveryFailureHandler } from './delivery-failure-handler'
+import { HandlebarsTemplateRenderer } from '../../services/rendering/engines/handlebars-template.renderer'
 import type { NotificationService } from '../../api/notification/notification.service'
 import type { NotificationRequestDetailService } from '../../api/notification/notification-request-detail.service'
 import type { TemplatesRepository } from '../../api/templates/templates.repository'
@@ -19,6 +20,7 @@ import type { TenantSettingsService } from '../../api/tenant-settings/tenant-set
 import type { InlineRenderingService } from '../../services/rendering/inline-rendering.service'
 import type { EventNotificationResolver } from '../../api/events/event-notification.resolver'
 import type { StructuredLoggerService } from '../../common/logger'
+import type { ConfigService } from '@nestjs/config'
 
 describe('EmailDeliveryWorker', () => {
   let mockNotificationService: any
@@ -52,6 +54,7 @@ describe('EmailDeliveryWorker', () => {
     structuredLogger?: StructuredLoggerService
     tenantSettingsService?: TenantSettingsService
     eventNotificationResolver?: EventNotificationResolver
+    environmentPrefix?: string
   }) {
     const mergeBatches = new MergeBatchRunner(
       deps.notificationService,
@@ -77,6 +80,9 @@ describe('EmailDeliveryWorker', () => {
       deps.structuredLogger,
       deps.tenantSettingsService,
       deps.eventNotificationResolver,
+      deps.environmentPrefix === undefined
+        ? undefined
+        : ({ get: () => deps.environmentPrefix } as unknown as ConfigService),
     )
     processHandler = (job) => worker.process(job)
     completedCallback = (job) => worker.onCompleted(job)
@@ -823,6 +829,56 @@ describe('EmailDeliveryWorker', () => {
         'EmailDeliveryWorker',
       )
     })
+
+    it('should fail a template syntax error on the first attempt with a readable reason', async () => {
+      // The real renderer, so the error is the one a bad template produces in production.
+      const renderer = new HandlebarsTemplateRenderer()
+      mockInlineRenderingService.renderEmail.mockImplementation((content, params) =>
+        renderer.renderEmail({
+          template: { id: 'inline', name: 'inline', type: 'email', active: true, ...content },
+          personalisation: params,
+        }),
+      )
+
+      initialize({
+        notificationService: mockNotificationService,
+        templatesRepository: mockTemplatesRepository,
+        templatesService: mockTemplatesService,
+        inlineRenderingService: mockInlineRenderingService,
+        attachmentResolverService: mockAttachmentResolverService as AttachmentResolverService,
+        emailAdapter: mockEmailAdapter,
+        requestDetailService: mockRequestDetailService,
+      })
+
+      const job: Partial<Job<DeliveryJobPayload>> = {
+        data: {
+          notifyId: 'notify-bad-syntax',
+          tenantId: 'tenant-123',
+          channel: NotificationChannel.EMAIL,
+          request: { params: {} },
+          payload: {
+            recipients: { to: ['test@example.com'] },
+            content: { renderer: 'handlebars', subject: 'Hello', body: 'Hi {{first name}}' },
+            params: { first: 'Bob' },
+          },
+          attempt: 0,
+        } as DeliveryJobPayload,
+        opts: { attempts: 3 } as any,
+        attemptsMade: 0,
+      }
+
+      const reason = 'Placeholder {{first name}} in body contains a space — use {{first_name}}'
+      const failure = processHandler(job as Job<DeliveryJobPayload>)
+      await expect(failure).rejects.toBeInstanceOf(UnrecoverableError)
+      await expect(failure).rejects.toThrow(reason)
+      expect(mockEmailAdapter.send).not.toHaveBeenCalled()
+      expect(mockNotificationService.update).toHaveBeenCalledWith(
+        'notify-bad-syntax',
+        'tenant-123',
+        expect.objectContaining({ status: NotificationStatus.FAILED, errorReason: reason }),
+      )
+    })
+
     it('should throw error when notifyId is missing', async () => {
       initialize({
         notificationService: mockNotificationService,
@@ -2027,6 +2083,61 @@ describe('EmailDeliveryWorker', () => {
         { preserveCompleted: true },
       )
       expect(result).toEqual(expect.objectContaining({ success: true, provider: 'ches' }))
+    })
+  })
+
+  describe('environment prefix', () => {
+    const init = (environmentPrefix: string) =>
+      initialize({
+        notificationService: mockNotificationService,
+        templatesRepository: mockTemplatesRepository,
+        templatesService: mockTemplatesService,
+        inlineRenderingService: mockInlineRenderingService,
+        attachmentResolverService: mockAttachmentResolverService as AttachmentResolverService,
+        emailAdapter: mockEmailAdapter,
+        requestDetailService: mockRequestDetailService,
+        environmentPrefix,
+      })
+
+    const plainJob = () =>
+      ({
+        data: {
+          notifyId: 'notify-123',
+          tenantId: 'tenant-123',
+          channel: NotificationChannel.EMAIL,
+          request: {},
+          payload: {
+            recipients: { to: ['test@example.com'] },
+            content: { subject: 'Test Email', body: 'Test body', bodyType: 'html' },
+          },
+          attempt: 0,
+        } as DeliveryJobPayload,
+        opts: { attempts: 3 },
+        attemptsMade: 0,
+      }) as unknown as Job<DeliveryJobPayload>
+
+    it('starts the subject with the prefix and leaves the body alone', async () => {
+      init('[TEST]')
+
+      await processHandler(plainJob())
+
+      expect(mockEmailAdapter.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.objectContaining({ subject: '[TEST] Test Email', body: 'Test body' }),
+        }),
+      )
+    })
+
+    it('sends the subject unchanged when the prefix is empty, as in prod', async () => {
+      init('')
+
+      await processHandler(plainJob())
+
+      expect(mockEmailAdapter.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.objectContaining({ subject: 'Test Email' }),
+        }),
+      )
     })
   })
 })

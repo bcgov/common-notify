@@ -172,28 +172,67 @@ groups:
           summary: "Pod not ready: {{ $labels.namespace }}/{{ $labels.pod }}"
           description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} has been not Ready (failing its readiness probe, or stuck starting) for over 10 minutes."
 
-      # Job pods are excluded from PodNotReady, so a failed Crunchy backup is
-      # reported here instead. Keeps firing until the failed pod is cleaned up.
+      # Keyed off the Job, not the pod: a failed pod the Job controller then
+      # retried successfully lingers until the Job is pruned and is not a failed
+      # backup. kube_job_* is unavailable here (KSM has no batch/jobs collector),
+      # hence the kube_pod_owner join. A Job fires when it has a failed pod
+      # created in the last 24h, no pod that succeeded in the last 24h, and no
+      # attempt in flight.
+      #
+      # Trap: completed pods are swept in bulk while Failed pods and the Job
+      # remain, so "no Succeeded pod right now" is not "never succeeded". The
+      # Succeeded side looks back over the same 24h as the failed-pod age cap,
+      # which always covers a sibling that succeeded after the failure.
       - uid: cn-backup-job-failed
         title: BackupJobFailed
         condition: C
         noDataState: OK
         execErrState: OK
-        for: 1m
+        # Each new attempt resets this, so it only has to outlast one back-off
+        # wait between retries (at most 320s at backoffLimit 6).
+        for: 10m
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }
             datasourceUid: prometheus
             model:
               editorMode: code
+              # max by on the owner side keeps the join one-to-one if KSM ever
+              # exposes a pod twice (e.g. mid-rollout); a many-to-many error would
+              # be swallowed by execErrState: OK.
               expr: |
-                max by (namespace, pod) (
-                  kube_pod_status_phase{
+                count by (namespace, owner_name) (
+                  (
+                    (kube_pod_status_phase{
+                      namespace=~"f6bc3f-(test|prod)",
+                      phase="Failed"
+                    } == 1)
+                    and on (namespace, pod)
+                    (time() - kube_pod_created{namespace=~"f6bc3f-(test|prod)"} < 86400)
+                  )
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
+                )
+                unless on (namespace, owner_name)
+                count by (namespace, owner_name) (
+                  (max_over_time(kube_pod_status_phase{
                     namespace=~"f6bc3f-(test|prod)",
-                    phase="Failed"
-                  }
-                ) > 0
-                and on (namespace, pod) kube_pod_owner{owner_kind="Job"}
+                    phase="Succeeded"
+                  }[24h]) == 1)
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (
+                      max_over_time(kube_pod_owner{namespace=~"f6bc3f-(test|prod)", owner_kind="Job"}[24h])
+                    )
+                )
+                unless on (namespace, owner_name)
+                count by (namespace, owner_name) (
+                  (kube_pod_status_phase{
+                    namespace=~"f6bc3f-(test|prod)",
+                    phase=~"Running|Pending"
+                  } == 1)
+                  * on (namespace, pod) group_left(owner_name)
+                    max by (namespace, pod, owner_name) (kube_pod_owner{owner_kind="Job"})
+                )
               instant: true
               refId: A
           - refId: C
@@ -209,9 +248,9 @@ groups:
           service: common-notify
           component: backup
         annotations:
-          short: "{{ $labels.namespace }}/{{ $labels.pod }} backup job failed"
-          summary: "Backup job failed: {{ $labels.namespace }}/{{ $labels.pod }}"
-          description: "Job pod {{ $labels.pod }} in {{ $labels.namespace }} ended in Failed. Check the pod logs; for a Crunchy pgBackRest job, confirm the next scheduled backup succeeds."
+          short: "{{ $labels.namespace }}/{{ $labels.owner_name }} backup job failed"
+          summary: "Backup job failed: {{ $labels.namespace }}/{{ $labels.owner_name }}"
+          description: "Job {{ $labels.owner_name }} in {{ $labels.namespace }} has a pod that failed in the last 24h, no pod that succeeded in the last 24h and no retry in progress, so the Job did not complete. Stops firing 24h after the failure even if unfixed. Check the pod logs; for a Crunchy pgBackRest job, check `pgbackrest info` for this schedule's backup."
 
       - uid: cn-deployment-replicas
         title: DeploymentReplicasMismatch
@@ -404,7 +443,11 @@ groups:
   # Completed/Error and would otherwise register as "not ready" and fire a
   # permanent false-positive:
   #   Postgres primary : pg-<id>-crunchy-db-<hash>-0   (regex: pg-.*-crunchy-db-.*)
-  #   Redis master     : common-notify-redis-master-0  (regex: common-notify-redis-master-.*)
+  #   Redis nodes      : common-notify-redis-node-{0,1,2} (regex: common-notify-redis-node-.*)
+  #   Redis runs under Sentinel with quorum 2 (CCP-6557), so readiness is counted
+  #   rather than maxed: 3 or 2 ready is healthy, 1 or 0 is not. At 1 ready there
+  #   is no quorum, so a lone pod cannot be promoted and cannot survive another
+  #   loss - whether or not it happens to be the master, writes are at an end.
   # =========================================================================
 
   - orgId: 1
@@ -464,13 +507,21 @@ groups:
             model:
               editorMode: code
               expr: |
-                max by (namespace) (
+                count by (namespace) (
                   kube_pod_status_ready{
                     namespace=~"f6bc3f-(test|prod)",
                     condition="true",
-                    pod=~"common-notify-redis-master-.*"
+                    pod=~"common-notify-redis-node-.*"
+                  } == 1
+                )
+                or
+                count by (namespace) (
+                  kube_pod_status_ready{
+                    namespace=~"f6bc3f-(test|prod)",
+                    condition="true",
+                    pod=~"common-notify-redis-node-.*"
                   }
-                ) < 1
+                ) * 0
               instant: true
               refId: A
           - refId: C
@@ -479,16 +530,190 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: { type: lt, params: [1] }
+                - evaluator: { type: lt, params: [2] }
               refId: C
         labels:
           severity: critical
           service: common-notify
           component: redis
         annotations:
-          short: "{{ $labels.namespace }} Redis has no ready pod"
+          short: "{{ $labels.namespace }} Redis down to {{ printf \"%.0f\" $values.A.Value }} ready pod(s)"
           summary: "Redis unavailable: {{ $labels.namespace }}"
-          description: "No ready Redis pod in {{ $labels.namespace }} for 3+ minutes — the queue/cache backend is unavailable."
+          description: "Only {{ printf \"%.0f\" $values.A.Value }} of 3 Redis pods ready in {{ $labels.namespace }} for 3+ minutes. Sentinel quorum is 2, so below that no replica can be promoted: if the surviving pod is not the master it is read-only, and if it is the master it cannot be replaced. Either way writes are failing or one loss away from failing."
+
+
+  # =========================================================================
+  # AWS SMS CREDENTIAL SYNC — a silent failure with a hard deadline
+  #
+  # charts/app/templates/aws-sms-credentials-sync.yaml runs a CronJob
+  # ("17 */6 * * *", so four times a day) that copies the SMS IAM user's current
+  # access key out of Parameter Store into the aws-sms-credentials Secret. The
+  # IAM User Service rotates that key every two days and deletes the old one two
+  # days later. Nothing in the app notices the sync stopping: the backend keeps
+  # using the key it already has, SMS keeps sending, and then roughly two days
+  # later the key is deleted and every send fails at once. Re-seeding the Secret
+  # after that is a manual job.
+  #
+  # kube_cronjob_* and kube_job_* are NOT available here — the per-namespace
+  # kube-state-metrics runs with only the pods/deployments/replicasets/
+  # statefulsets collectors (values-kube-state-metrics.yaml), because tenants
+  # cannot create cluster-scoped RBAC. So Job state is derived from pod metrics
+  # via kube_pod_owner, the same way BackupJobFailed does it.
+  #
+  # ALERTING ON THE OUTCOME, NOT ON A FAILED RUN: a single failed or skipped run
+  # costs nothing, because the next one four to six hours later fixes it. What
+  # matters is how long it has been since a run SUCCEEDED. That one measure also
+  # covers the cases a job-failure alert misses entirely — a suspended CronJob,
+  # a schedule that stopped firing, pods that never get created because of quota
+  # or an image pull failure.
+  # =========================================================================
+  - orgId: 1
+    name: aws-sms-credentials
+    folder: Common Notify Infra
+    interval: 1m
+    rules:
+      - uid: cn-aws-sms-sync-stale
+        title: AwsSmsCredentialsSyncStale
+        condition: C
+        noDataState: OK
+        execErrState: Alerting
+        # The measure moves over hours, so this only has to outlast a bad scrape.
+        for: 15m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              # Hours since the newest sync pod that reached Succeeded, per namespace.
+              #
+              # Every operand is pre-aggregated to exactly {namespace, pod} so the
+              # joins stay one-to-one and the result's label set is predictable.
+              # kube_pod_created is used rather than kube_pod_completion_time
+              # because phase and created are the two pod metrics already proven
+              # present in this deployment, and this job finishes in seconds.
+              #
+              # Trap: as with BackupJobFailed, completed pods are swept in bulk
+              # while Failed pods and their Jobs remain, so every operand looks
+              # back over 48h rather than at the pods that exist now. Read live,
+              # a sweep would leave only old failures (failedJobsHistoryLimit
+              # keeps three indefinitely) and the rule would report 999 while
+              # syncs are succeeding. 48h is the earliest the Secret's key can
+              # be deleted, so nothing older matters.
+              #
+              # The second half of the expression covers "runs happen but none
+              # succeed": with no Succeeded pod the first half returns no series
+              # at all, which noDataState: OK would read as healthy. 999 hours is
+              # the stand-in for "none in 48h", and the description says so.
+              expr: |
+                (
+                  time()
+                  - max by (namespace) (
+                      max by (namespace, pod) (
+                        max_over_time(kube_pod_created{namespace=~"f6bc3f-(test|prod)"}[48h])
+                      )
+                      * on (namespace, pod)
+                        max by (namespace, pod) (
+                          max_over_time(kube_pod_status_phase{
+                            namespace=~"f6bc3f-(test|prod)",
+                            phase="Succeeded"
+                          }[48h]) == 1
+                        )
+                      * on (namespace, pod)
+                        max by (namespace, pod) (
+                          max_over_time(kube_pod_owner{
+                            namespace=~"f6bc3f-(test|prod)",
+                            owner_kind="Job",
+                            owner_name=~"common-notify-(test|prod)-aws-sms-credentials-sync-.*"
+                          }[48h])
+                        )
+                    )
+                ) / 3600
+                or
+                clamp_max(
+                  count by (namespace) (
+                    max_over_time(kube_pod_owner{
+                      namespace=~"f6bc3f-(test|prod)",
+                      owner_kind="Job",
+                      owner_name=~"common-notify-(test|prod)-aws-sms-credentials-sync-.*"
+                    }[48h])
+                  ),
+                  1
+                ) * 999
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              # 13h is two consecutive missed runs on a six-hour schedule, so one
+              # transient failure stays quiet. It still leaves about 35 hours
+              # before the old key is deleted.
+              conditions:
+                - evaluator: { type: gt, params: [13] }
+              refId: C
+        labels:
+          severity: warning
+          service: common-notify
+          component: aws-sms
+        annotations:
+          short: "{{ $labels.namespace }} AWS SMS key not synced for {{ printf \"%.0f\" $values.A.Value }}h"
+          summary: "AWS SMS credential sync stale: {{ $labels.namespace }}"
+          description: "No aws-sms-credentials-sync job has succeeded in {{ $labels.namespace }} for {{ printf \"%.0f\" $values.A.Value }} hours (999 means none has succeeded in the last 48 hours, so the key may already be deleted). Below 48 hours the Secret still holds a working key, so SMS is still sending, but the IAM User Service deletes the previous key about two days after rotating it — once that happens every SMS send fails and the Secret has to be re-seeded by hand from /iam_users/notify-sms-<env>_keys. Check `oc get cronjob -n {{ $labels.namespace }} | grep aws-sms` for SUSPEND and LAST SCHEDULE, then the most recent job's pod logs."
+
+      - uid: cn-aws-sms-sync-missing
+        title: AwsSmsCredentialsSyncMissing
+        condition: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 15m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 86400, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              # If the CronJob is deleted, its jobs and pods are garbage-collected,
+              # every series above disappears, and the stale rule goes NoData —
+              # which noDataState: OK reads as healthy. absent_over_time is the
+              # only thing that can see a sync that stopped existing rather than
+              # one that stopped working. A full 24h with no sync pod at all is
+              # six missed runs, so this cannot fire on normal history pruning.
+              expr: |
+                absent_over_time(
+                  kube_pod_owner{
+                    namespace="f6bc3f-test",
+                    owner_kind="Job",
+                    owner_name=~"common-notify-test-aws-sms-credentials-sync-.*"
+                  }[24h]
+                )
+                or
+                absent_over_time(
+                  kube_pod_owner{
+                    namespace="f6bc3f-prod",
+                    owner_kind="Job",
+                    owner_name=~"common-notify-prod-aws-sms-credentials-sync-.*"
+                  }[24h]
+                )
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+              refId: C
+        labels:
+          severity: critical
+          service: common-notify
+          component: aws-sms
+        annotations:
+          short: "{{ $labels.namespace }} has no AWS SMS credential sync at all"
+          summary: "AWS SMS credential sync missing: {{ $labels.namespace }}"
+          description: "No aws-sms-credentials-sync job pod has existed in {{ $labels.namespace }} for 24 hours, so the CronJob is not merely failing — it is gone, suspended before its pods were pruned, or was never installed (backend.awsSms.credentialsSync.enabled). AwsSmsCredentialsSyncStale cannot see this case, because with no pods there is nothing left to measure. SMS sending will fail within roughly two days of the last successful sync."
 
   # =========================================================================
   # RESOURCE USAGE — reads the PLATFORM monitoring stack, not our Prometheus
