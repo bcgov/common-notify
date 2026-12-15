@@ -1095,6 +1095,24 @@ routes:
     request_buffering: true
     response_buffering: true
 
+  # /api/v1/frontend/tutorial (frontend variant)
+  # Homepage setup checklist. Called by the Notify web app with a frontend user JWT (never a
+  # service API key).
+  - name: ${ROUTE_PREFIX}tutorial-frontend
+    tags: [${CONFIG_TAG}]
+    hosts:
+      - ${GATEWAY_HOSTNAME}
+    paths:
+      - ${PATH_PREFIX}/api/v1/frontend/tutorial
+    methods:
+      - GET
+      - PATCH
+    strip_path: true
+    https_redirect_status_code: 426
+    path_handling: v0
+    request_buffering: true
+    response_buffering: true
+
   # /api/v1/frontend/safelist (frontend variant)
   # Recipient safelist management from the Settings page. Called by the Notify web app with a
   # frontend user JWT (never a service API key) - the safelist is administered by tenant admins,
@@ -2088,6 +2106,13 @@ plugins:
     tags: [${CONFIG_TAG}]
     enabled: true
     route: ${ROUTE_PREFIX}tenant-settings-frontend
+    config: *jwtConfig
+
+  # Tutorial Frontend - Frontend Token
+  - name: jwt-keycloak
+    tags: [${CONFIG_TAG}]
+    enabled: true
+    route: ${ROUTE_PREFIX}tutorial-frontend
     config: *jwtConfig
 
   # Admin Notifications Frontend - Frontend Admin Token

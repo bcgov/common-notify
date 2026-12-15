@@ -651,4 +651,30 @@ describe('NotifyFrontendRoleGuard', () => {
       expect(result).toBe(true)
     })
   })
+
+  describe('CSTAR roles on the request', () => {
+    it('attaches the CSTAR roles it checked, for handlers that vary by role', async () => {
+      const request: any = {
+        user: {
+          sub: 'user-ccc',
+          azp: 'notify-client-123',
+          iss: 'https://dev.loginproxy.gov.bc.ca/auth/realms/standard',
+        },
+        headers: { 'x-tenant-id': 'bc-health' },
+      }
+      const mockContext = {
+        switchToHttp: () => ({ getRequest: () => request }),
+        getHandler: () => ({}),
+        getClass: () => ({}),
+      } as unknown as ExecutionContext
+
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(['NOTIFY_VIEWER'])
+      vi.spyOn(tenantsService, 'findByExternalId').mockResolvedValue(
+        createMockTenant('tenant-uuid-ccc', 'bc-health'),
+      )
+
+      await expect(guard.canActivate(mockContext)).resolves.toBe(true)
+      expect(request.cstarRoles).toEqual(['NOTIFY_VIEWER'])
+    })
+  })
 })
