@@ -7,6 +7,7 @@ import { TwilioSmsTransport } from './implementations/delivery/sms/twilio/twilio
 import { AcsSmsTransport } from './implementations/delivery/sms/acs/acs-sms.adapter'
 import { AwsSmsTransport } from './implementations/delivery/sms/aws/aws-sms.adapter'
 import { SmsCircuitBreaker } from './implementations/delivery/sms/sms-circuit-breaker'
+import { SmsSendPacer } from './implementations/delivery/sms/sms-send-pacer'
 import {
   EMAIL_ADAPTER,
   EMAIL_ADAPTER_MAP,
@@ -41,6 +42,7 @@ export class AdaptersModule {
         AcsSmsTransport,
         AwsSmsTransport,
         SmsCircuitBreaker,
+        SmsSendPacer,
         {
           provide: EMAIL_ADAPTER_MAP,
           useFactory: (

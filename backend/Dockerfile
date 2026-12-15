@@ -25,7 +25,9 @@ COPY --from=build /app/dist ./dist
 
 # Boilerplate, not used in OpenShift/Kubernetes
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=3s CMD curl -f http://localhost:3000/api
+# Exec form through node: distroless has no shell and no curl, so the previous shell-form
+# curl check could never run. Path matches the chart's probes.
+HEALTHCHECK --interval=30s --timeout=3s CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
 # Nonroot user. The heap limit is set per environment by the Helm chart (NODE_OPTIONS from
 # backend.heapMb), not baked in here, so it can be raised without rebuilding the image.

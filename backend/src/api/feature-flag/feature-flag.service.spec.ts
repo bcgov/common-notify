@@ -11,6 +11,7 @@ describe('FeatureFlagService', () => {
 
   const mockQueryBuilder = {
     leftJoin: vi.fn().mockReturnThis(),
+    addSelect: vi.fn().mockReturnThis(),
     leftJoinAndSelect: vi.fn().mockReturnThis(),
     where: vi.fn().mockReturnThis(),
     orderBy: vi.fn().mockReturnThis(),

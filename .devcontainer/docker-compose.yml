@@ -166,6 +166,7 @@ services:
     ports: ["3001:3000"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api"]
+      start_period: 120s
     working_dir: "/app"
     volumes:
       - "../backend:/app"

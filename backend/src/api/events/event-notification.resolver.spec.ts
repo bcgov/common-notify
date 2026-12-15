@@ -66,6 +66,31 @@ describe('EventNotificationResolver', () => {
     vi.mocked(cstarApiClient.getGroupMemberEmailsAsServiceAccount).mockResolvedValue([])
   })
 
+  describe('resolveEventId', () => {
+    it('normalizes the short name and scopes lookup to live events in the caller tenant', async () => {
+      vi.mocked(eventRepository.findOne).mockResolvedValue({ id: 'event-id' } as NotifyEvent)
+      expect(await resolver.resolveEventId('tenant-id', '  Permit-APPROVED  ')).toBe('event-id')
+      const query = vi.mocked(eventRepository.findOne).mock.calls[0][0]
+      expect(query.where).toMatchObject({ tenantId: 'tenant-id', isDeleted: false })
+      const shortName = (query.where as any).eventShortName
+      expect(shortName.objectLiteralParameters).toEqual({ eventShortName: 'permit-approved' })
+      expect(shortName.getSql('event.event_short_name')).toBe(
+        'LOWER(event.event_short_name) = :eventShortName',
+      )
+    })
+
+    it.each(['missing', 'other-tenant-event', 'deleted-event'])(
+      'returns the same 404 for %s',
+      async (name) => {
+        vi.mocked(eventRepository.findOne).mockResolvedValue(null)
+        await expect(resolver.resolveEventId('tenant-id', name)).rejects.toMatchObject({
+          status: 404,
+          message: 'Event not found',
+        })
+      },
+    )
+  })
+
   describe('resolveSend', () => {
     it("builds a request from the event's template and addresses", async () => {
       vi.mocked(eventRepository.findOne).mockResolvedValue(

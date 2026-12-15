@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer'
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator'
+import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator'
 
 /**
  * DTO for creating a new event (Event settings tab)
@@ -8,6 +8,18 @@ import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator'
  * database, so a name of only spaces has to fail here as a 400 rather than reaching the insert.
  */
 export class CreateEventDto {
+  /**
+   * Tenant-unique integration identifier, matched case insensitively.
+   * @example "permit-approved"
+   */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
+    message: 'eventShortName must contain letters or digits separated by single hyphens',
+  })
+  eventShortName: string
+
   /**
    * Event name (must be unique within the tenant, case insensitively)
    * @example "Graduates Outcome Survey"

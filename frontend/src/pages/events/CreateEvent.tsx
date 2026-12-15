@@ -10,6 +10,7 @@ import { useCstarRoles } from '@/hooks/useCstarRoles'
 import '@/scss/components/events.scss'
 
 const EMPTY_EVENT: EventSettingsValues = {
+  eventShortName: '',
   name: '',
   description: '',
 }
@@ -28,6 +29,7 @@ const CreateEvent: FC = () => {
       void navigate({ to: '/events/$eventId', params: { eventId: event.id } })
     } catch (error) {
       showErrorToast(error instanceof Error ? error.message : 'Failed to create event')
+      throw error
     }
   }
 
@@ -47,7 +49,7 @@ const CreateEvent: FC = () => {
       <EventsTabBar selected="settings" disabledTabs={['email', 'sms', 'third-party']} />
 
       <section className="events__section">
-        <EventsTab values={EMPTY_EVENT} onSave={handleSave} isDisabled={!canEdit} />
+        <EventsTab values={EMPTY_EVENT} onSave={handleSave} isDisabled={!canEdit} isCreating />
       </section>
     </div>
   )

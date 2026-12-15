@@ -87,6 +87,8 @@ export class FeatureFlagService {
     return this.featureFlagRepository
       .createQueryBuilder('ff')
       .leftJoinAndSelect('ff.flagCode', 'flagCode')
+      .leftJoin('ff.tenant', 'tenant')
+      .addSelect(['tenant.id', 'tenant.name'])
       .orderBy('flagCode.sort_order', 'ASC')
       .addOrderBy('ff.tenantId', 'ASC')
       .getMany()

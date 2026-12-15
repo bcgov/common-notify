@@ -1,55 +1,49 @@
 import { describe, it, expect } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import SmsSegmentEstimate from './SmsSegmentEstimate'
 
-/** The estimate is split across elements for styling, so assert on the collapsed text. */
 const renderEstimate = (body: string) =>
   render(<SmsSegmentEstimate body={body} />).container.textContent?.replace(/\s+/g, ' ') ?? ''
 
 describe('SmsSegmentEstimate', () => {
-  it('reports a short body as a single message', () => {
-    const text = renderEstimate('Your appointment is confirmed.')
-
-    expect(text).toContain('30 characters')
-    expect(text).toContain('1 message')
-    expect(text).toContain('130 of 160 remaining')
-    expect(text).toContain('GSM-7')
-  })
-
-  it('shows an empty body as one message so the billing floor is clear', () => {
-    const text = renderEstimate('')
-
-    expect(text).toContain('0 characters')
-    expect(text).toContain('1 message')
-  })
-
-  it('explains when a long body is billed as several messages', () => {
-    const text = renderEstimate('a'.repeat(400))
-
-    expect(text).toContain('3 messages')
-    expect(text).toContain('sent as 3 linked messages and billed as 3')
-  })
-
-  it('warns that non-GSM characters cut the per-message limit', () => {
-    const text = renderEstimate('Party 🎉')
-
-    expect(text).toContain('Unicode (UCS-2)')
-    expect(text).toContain('reduces the limit to 70 characters per message')
-  })
-
-  it('always flags the estimate as approximate because of placeholders', () => {
+  it('labels the raw template count as an estimate excluding variable values', () => {
     const text = renderEstimate('Hello {{firstName}}')
-
-    expect(text).toContain('Placeholders are replaced when the message is sent')
+    expect(text).toContain('Estimated character count: 19 / 1,000 (excluding variable values)')
+    expect(text).toContain('Estimated SMS parts: 1')
   })
 
-  it('tells the author that markdown is not rendered but emoji are fine', () => {
-    const text = renderEstimate('**Reminder**')
+  it('shows one estimated part for an empty body', () => {
+    expect(renderEstimate('')).toContain('Estimated SMS parts: 1')
+  })
 
-    expect(text).toContain('SMS is sent as plain text')
-    expect(text).toContain('is not rendered')
-    expect(text).toContain('Emoji are supported')
-    // The asterisks are literal characters, so they count towards the length.
-    expect(text).toContain('12 characters')
+  it.each([
+    ['a'.repeat(160), 1],
+    ['a'.repeat(161), 2],
+    ['a'.repeat(400), 3],
+    ['\u{1F389}'.repeat(36), 2],
+  ])('estimates parts using SMS encoding', (body, parts) => {
+    expect(renderEstimate(body)).toContain(`Estimated SMS parts: ${parts}`)
+  })
+
+  it('shows the Figma guidance and external documentation link', () => {
+    const text = renderEstimate('Hello')
+    expect(text).toContain('Each SMS message part typically contains up to 160 characters.')
+    expect(text).toContain(
+      'The number of characters per part can vary depending on special characters.',
+    )
+    expect(text).toContain('Each message part counts toward your daily and annual sending limits')
+    expect(text).toContain(
+      'Special characters, such as emojis, may reduce the available character count.',
+    )
+    expect(text).toContain('Message splitting may break sentences.')
+    expect(text).toContain('Delivery format may vary by carrier.')
+    const link = screen.getByRole('link', {
+      name: 'Learn more about character count and message parts',
+    })
+    expect(link.getAttribute('href')).toBe(
+      'https://developer.gov.bc.ca/docs/default/component/notify/README_REPO/',
+    )
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
   })
 })

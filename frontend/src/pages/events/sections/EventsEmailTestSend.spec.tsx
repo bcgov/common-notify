@@ -206,6 +206,7 @@ const template = {
 }
 
 const event: EventResponse = {
+  eventShortName: 'permit-expiry',
   id: 'event-1',
   name: 'Permit expiry',
   description: '',

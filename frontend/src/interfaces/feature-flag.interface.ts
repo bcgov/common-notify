@@ -20,6 +20,7 @@ export interface FeatureFlag {
   flagCode?: FeatureFlagCode
   enabled: boolean
   tenantId: string | null
+  tenant?: { id: string; name: string }
   createdAt: string
   updatedAt: string
 }

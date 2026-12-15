@@ -135,14 +135,16 @@ jobs:
             helm repo add bitnami https://charts.bitnami.com/bitnami || true
             helm repo update
 
-            # Determine values file based on environment
+            # Determine values file based on environment. PRs pass no environment
+            # but deploy into the DEV namespace and share the one DEV Redis release,
+            # so they take the DEV overrides; only TEST runs on the base values.
             VALUES_FILE="charts/redis/values.yml"
             if [ "${{ inputs.environment }}" == "PROD" ]; then
               VALUES_OVERRIDE="-f charts/redis/values-prod.yml"
-            elif [ "${{ inputs.environment }}" == "DEV" ]; then
-              VALUES_OVERRIDE="-f charts/redis/values-dev.yml"
-            else
+            elif [ "${{ inputs.environment }}" == "TEST" ]; then
               VALUES_OVERRIDE=""
+            else
+              VALUES_OVERRIDE="-f charts/redis/values-dev.yml"
             fi
 
             # Check for and clean up any pending Helm operations

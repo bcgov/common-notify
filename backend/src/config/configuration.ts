@@ -174,6 +174,11 @@ export default function configuration() {
       // Where the access key Secret is mounted; unset (local dev) logs SMS instead of sending.
       credentialsDir: process.env.AWS_SMS_CREDENTIALS_DIR,
       fromNumber: defaultSmsFrom,
+      // AWS's messages-per-second limit for each sending number; 0 sends unpaced.
+      sendsPerSecondPerNumber: Number.parseInt(
+        process.env.SMS_SENDS_PER_SECOND_PER_NUMBER || '1',
+        10,
+      ),
     },
 
     // Delivery Adapter Selection

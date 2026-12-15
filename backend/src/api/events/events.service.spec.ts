@@ -35,6 +35,7 @@ describe('EventsService', () => {
       id: eventId,
       tenantId,
       name: 'Graduates Outcome Survey',
+      eventShortName: 'graduates-survey',
       description: 'Sent to graduates',
       channelSettings,
       createdAt: new Date(),
@@ -248,19 +249,59 @@ describe('EventsService', () => {
   })
 
   describe('createEvent', () => {
+    it('rejects a short name taken by a live event in the tenant', async () => {
+      mockQueryBuilder.getOne.mockResolvedValueOnce(null).mockResolvedValueOnce(buildEvent())
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'GRADUATES-SURVEY' }),
+      ).rejects.toMatchObject({
+        response: { code: 'EVENT_SHORT_NAME_EXISTS', field: 'eventShortName', statusCode: 409 },
+      })
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('event.tenantId = :tenantId', {
+        tenantId,
+      })
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('event.isDeleted = false')
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'LOWER(event.eventShortName) = :eventShortName',
+        { eventShortName: 'graduates-survey' },
+      )
+      expect(mockEventRepository.save).not.toHaveBeenCalled()
+    })
+
+    it('maps a concurrent short-name conflict to a field-specific 409', async () => {
+      mockQueryBuilder.getOne.mockResolvedValue(null)
+      mockEventRepository.create.mockReturnValueOnce(buildEvent())
+      mockEventRepository.save.mockRejectedValueOnce({
+        code: '23505',
+        constraint: 'uq_notification_event_tenant_short_name',
+      })
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'graduates-survey' }),
+      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS', statusCode: 409 } })
+    })
+
+    it('does not misreport unrelated unique violations as name conflicts', async () => {
+      mockEventRepository.create.mockReturnValueOnce(buildEvent())
+      const error = { code: '23505', constraint: 'pk_notification_event' }
+      mockEventRepository.save.mockRejectedValueOnce(error)
+      await expect(
+        service.createEvent(tenantId, { name: 'New event', eventShortName: 'new-event' }),
+      ).rejects.toBe(error)
+    })
+
     it('creates an event that starts as a DRAFT with no channels', async () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
       mockEventRepository.create.mockReturnValueOnce(buildEvent())
 
       const result = await service.createEvent(
         tenantId,
-        { name: '  Graduates Outcome Survey  ' },
+        { name: '  Graduates Outcome Survey  ', eventShortName: '  Graduates-Survey  ' },
         'user-guid',
       )
 
       expect(mockEventRepository.create).toHaveBeenCalledWith({
         tenantId,
         name: 'Graduates Outcome Survey',
+        eventShortName: 'graduates-survey',
         description: null,
         createdBy: 'user-guid',
         updatedBy: 'user-guid',
@@ -275,7 +316,10 @@ describe('EventsService', () => {
       mockQueryBuilder.getOne.mockResolvedValueOnce(buildEvent())
 
       await expect(
-        service.createEvent(tenantId, { name: 'Graduates Outcome Survey' }),
+        service.createEvent(tenantId, {
+          name: 'Graduates Outcome Survey',
+          eventShortName: 'survey',
+        }),
       ).rejects.toThrow(ConflictException)
       expect(mockEventRepository.save).not.toHaveBeenCalled()
     })
@@ -287,12 +331,13 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(
         Object.assign(new Error('duplicate key value violates unique constraint'), {
           code: '23505',
+          constraint: 'uq_notification_event_tenant_name',
         }),
       )
 
-      await expect(service.createEvent(tenantId, { name: 'Survey' })).rejects.toThrow(
-        ConflictException,
-      )
+      await expect(
+        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+      ).rejects.toThrow(ConflictException)
     })
 
     it('propagates a save failure that is not a unique violation', async () => {
@@ -300,13 +345,40 @@ describe('EventsService', () => {
       mockEventRepository.create.mockReturnValueOnce({ tenantId, name: 'Survey' })
       mockEventRepository.save.mockRejectedValueOnce(new Error('connection terminated'))
 
-      await expect(service.createEvent(tenantId, { name: 'Survey' })).rejects.toThrow(
-        'connection terminated',
-      )
+      await expect(
+        service.createEvent(tenantId, { name: 'Survey', eventShortName: 'survey' }),
+      ).rejects.toThrow('connection terminated')
     })
   })
 
   describe('updateEvent', () => {
+    it('normalizes and returns a changed short name', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      mockQueryBuilder.getOne.mockResolvedValueOnce(null)
+      const result = await service.updateEvent(tenantId, eventId, {
+        eventShortName: '  Alumni-Survey  ',
+      })
+      expect(result.eventShortName).toBe('alumni-survey')
+    })
+
+    it('rejects a short name belonging to another event', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      mockQueryBuilder.getOne.mockResolvedValueOnce({ ...buildEvent(), id: 'other-event' })
+      await expect(
+        service.updateEvent(tenantId, eventId, { eventShortName: 'taken' }),
+      ).rejects.toMatchObject({ response: { code: 'EVENT_SHORT_NAME_EXISTS' } })
+      expect(mockEventRepository.save).not.toHaveBeenCalled()
+    })
+
+    it('does not check uniqueness when only the input case changes', async () => {
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
+      const result = await service.updateEvent(tenantId, eventId, {
+        eventShortName: 'GRADUATES-SURVEY',
+      })
+      expect(mockQueryBuilder.getOne).not.toHaveBeenCalled()
+      expect(result.eventShortName).toBe('graduates-survey')
+    })
+
     it('renames the event and replaces its description', async () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent())
       mockQueryBuilder.getOne.mockResolvedValueOnce(null)
@@ -353,6 +425,7 @@ describe('EventsService', () => {
       mockEventRepository.save.mockRejectedValueOnce(
         Object.assign(new Error('duplicate key value violates unique constraint'), {
           code: '23505',
+          constraint: 'uq_notification_event_tenant_name',
         }),
       )
 
