@@ -49,12 +49,14 @@ describe('seedTenantLimitDefaults', () => {
           expect.objectContaining({
             tenantId: 'tenant-1',
             channelCode: 'EMAIL',
+            rateLimitPerMinute: 1_000,
             dailyLimit: 100_000,
             annualLimit: 20_000_000,
           }),
           expect.objectContaining({
             tenantId: 'tenant-1',
             channelCode: 'SMS',
+            rateLimitPerMinute: 100,
             dailyLimit: 10_000,
             annualLimit: 100_000,
           }),
