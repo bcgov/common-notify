@@ -1,51 +1,61 @@
 import type { FC } from 'react'
-import { segmentSms, smsEncodingLabel } from '@/utils/smsSegments'
+import { Callout } from '@bcgov/design-system-react-components'
+import { segmentSms } from '@/utils/smsSegments'
+
+export const SMS_TEMPLATE_CHARACTER_LIMIT = 1_000
+const SMS_CHARACTER_COUNT_DOCS_URL =
+  'https://developer.gov.bc.ca/docs/default/component/notify/README_REPO/'
 
 interface SmsSegmentEstimateProps {
-  /** Raw template body as typed in the editor, placeholders and all. */
+  /** Raw template body, without substituting variable values. */
   body: string
 }
 
-/**
- * Live length estimate for an SMS template.
- *
- * Carriers bill each segment of a long SMS as its own message, so a template that runs past the
- * single-segment budget costs the tenant several messages per recipient. This is only ever an
- * estimate: placeholders are substituted at send time and the replacement values change both the
- * length and — if a value contains a non-GSM character — the encoding.
- */
 const SmsSegmentEstimate: FC<SmsSegmentEstimateProps> = ({ body }) => {
-  const { characters, segments, units, unitsPerSegment, remainingInLastSegment, encoding } =
-    segmentSms(body)
-
-  const messageCount = Math.max(1, segments)
+  const { characters, segments } = segmentSms(body)
 
   return (
     <div className="template-form__sms-estimate" aria-live="polite">
       <p className="template-form__sms-estimate-counts">
-        <strong>{characters.toLocaleString()}</strong>{' '}
-        {characters === 1 ? 'character' : 'characters'} &middot;{' '}
-        <strong>
-          {messageCount} {messageCount === 1 ? 'message' : 'messages'}
-        </strong>{' '}
-        &middot; {remainingInLastSegment.toLocaleString()} of {unitsPerSegment} remaining in this
-        message &middot; {smsEncodingLabel(encoding)}
+        Estimated character count: {characters.toLocaleString('en-CA')} /{' '}
+        {SMS_TEMPLATE_CHARACTER_LIMIT.toLocaleString('en-CA')} (excluding variable values)
+        <br />
+        Estimated SMS parts: {Math.max(1, segments)}
       </p>
-      <p className="template-form__sms-estimate-note">
-        {segments > 1
-          ? `This template is ${units.toLocaleString()} characters of encoded length, so it is sent as ${segments} linked messages and billed as ${segments}. `
-          : ''}
-        {encoding === 'UCS_2'
-          ? 'It contains characters outside the standard SMS alphabet (such as emoji or curly quotes), which reduces the limit to 70 characters per message. '
-          : ''}
-        Placeholders are replaced when the message is sent, so the final length — and the number of
-        messages billed — may differ from this estimate.
-      </p>
-      <p className="template-form__sms-estimate-note">
-        SMS is sent as plain text. Formatting such as <code>**bold**</code> or <code>#</code>{' '}
-        headings is not rendered — those characters are sent as typed and count towards the length.
-        Emoji are supported.
-      </p>
+      <div className="mt-4">
+        <Callout variant="lightGrey">
+          <div className="bcds-Callout--Container">
+            <div className="bcds-Callout--Description">
+              <strong>About message parts</strong>
+              <p>
+                Each SMS message part typically contains up to 160 characters. Longer messages may
+                be split into multiple parts. The number of characters per part can vary depending
+                on special characters.
+              </p>
+              <strong>
+                <em>Why it matters:</em>
+              </strong>
+              <p>
+                Each message part counts toward your daily and annual sending limits and will incur
+                additional costs. More parts mean fewer messages you can send within those limits.
+              </p>
+              <strong>
+                <em>What to expect:</em>
+              </strong>
+              <ul>
+                <li>
+                  Special characters, such as emojis, may reduce the available character count.
+                </li>
+                <li>Message splitting may break sentences.</li>
+                <li>Delivery format may vary by carrier.</li>
+              </ul>
+              <a href={SMS_CHARACTER_COUNT_DOCS_URL} target="_blank" rel="noopener noreferrer">
+                Learn more about character count and message parts
+              </a>
+            </div>
+          </div>
+        </Callout>
+      </div>
     </div>
   )
 }

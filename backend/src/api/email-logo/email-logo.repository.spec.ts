@@ -10,7 +10,9 @@ describe('EmailLogoRepository', () => {
   const approvedLogo: EmailLogo = {
     id: '00000000-0000-0000-0000-000000000001',
     name: 'Attorney General (AG)',
+    displayTitle: 'Attorney General',
     fileKey: 'logos/BC_AG_H_RGB_pos.svg',
+    emailFileKey: 'logos/BC_AG_H_RGB_pos.png',
     sourceCode: 'SYSTEM',
     statusCode: 'APPROVED',
     tenantId: null,
@@ -19,6 +21,8 @@ describe('EmailLogoRepository', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     isDeleted: false,
+    isDefault: false,
+    isSelectable: true,
   }
 
   const mockRepo = {
@@ -41,12 +45,22 @@ describe('EmailLogoRepository', () => {
     vi.clearAllMocks()
   })
 
-  it('finds only approved, non-deleted logos', async () => {
+  it('excludes hidden legacy IDs from the picker', async () => {
     mockRepo.find.mockResolvedValue([approvedLogo])
 
     await expect(repository.findApproved()).resolves.toEqual([approvedLogo])
     expect(mockRepo.find).toHaveBeenCalledWith({
-      where: { statusCode: 'APPROVED', isDeleted: false },
+      where: { statusCode: 'APPROVED', isDeleted: false, isSelectable: true },
+    })
+  })
+
+  it('keeps hidden approved IDs readable for historical image URLs', async () => {
+    mockRepo.findOne.mockResolvedValue({ ...approvedLogo, isSelectable: false })
+    await expect(repository.findByIdIfApproved(approvedLogo.id)).resolves.toMatchObject({
+      isSelectable: false,
+    })
+    expect(mockRepo.findOne).toHaveBeenCalledWith({
+      where: { id: approvedLogo.id, statusCode: 'APPROVED', isDeleted: false },
     })
   })
 
