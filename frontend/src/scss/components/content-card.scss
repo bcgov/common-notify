@@ -1,0 +1,57 @@
+@import '../variables';
+
+.content-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: $spacing-lg;
+  width: 100%;
+}
+
+.content-card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  padding: $spacing-lg;
+  border: 1px solid $border-default;
+  background-color: $white;
+
+  .content-card__title {
+    margin: 0;
+    font-size: $font-size-xl;
+    font-weight: 700;
+    line-height: 1.5;
+    color: $dark-text;
+  }
+
+  .content-card__description {
+    margin: 0;
+    font-size: $font-size-base;
+    color: $dark-text;
+  }
+
+  .content-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-md;
+  }
+
+  // An empty state sits on the card itself, not on its own grey panel
+  .no-data-card {
+    background-color: transparent;
+  }
+}
+
+// Recent items listed in a card body
+.content-card__links {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  a {
+    color: $dark-text;
+    text-decoration: underline;
+  }
+}
