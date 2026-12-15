@@ -81,7 +81,7 @@ export class TenantSettingsController {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
     const settings = await this.tenantSettingsService.upsert(tenant.id, dto, userGuid)
-    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsSaved', userGuid)
     return settings
   }
 
@@ -98,7 +98,7 @@ export class TenantSettingsController {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
     const settings = await this.tenantSettingsService.upsertEmailSettings(tenant.id, dto, userGuid)
-    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsSaved', userGuid)
     return settings
   }
 
@@ -115,7 +115,7 @@ export class TenantSettingsController {
     const tenant = (req as any).tenant as Tenant
     const userGuid = (req as any).userGuid as string | undefined
     const settings = await this.tenantSettingsService.upsertSmsSettings(tenant.id, dto, userGuid)
-    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsVisited', userGuid)
+    await this.tenantTutorialService.recordStep(tenant.id, 'tenantSettingsSaved', userGuid)
     return settings
   }
 }

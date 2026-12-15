@@ -38,7 +38,7 @@ const STEPS: TutorialStep[] = [
     ],
   },
   {
-    flag: 'tenantSettingsVisited',
+    flag: 'tenantSettingsSaved',
     title: 'Set up your tenant',
     description:
       'Complete your tenant settings configurations, such as default reply-to email addresses, default email logo, etc.',

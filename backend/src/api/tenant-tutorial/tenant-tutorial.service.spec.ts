@@ -5,7 +5,7 @@ import type { TenantTutorial } from './entities/tenant-tutorial.entity'
 
 describe('TenantTutorialService', () => {
   const columns: Record<string, string> = {
-    tenantSettingsVisited: 'tenant_settings_visited',
+    tenantSettingsSaved: 'tenant_settings_saved',
     templateCreated: 'template_created',
     eventCreated: 'event_created',
     dismissed: 'dismissed',
@@ -37,7 +37,7 @@ describe('TenantTutorialService', () => {
   it('reports nothing done for a tenant with no row', async () => {
     await expect(service.get('t-1')).resolves.toEqual({
       getStartedVisited: false,
-      tenantSettingsVisited: false,
+      tenantSettingsSaved: false,
       templateCreated: false,
       eventCreated: false,
       dismissed: false,
@@ -48,7 +48,7 @@ describe('TenantTutorialService', () => {
   it("returns the tenant's stored flags", async () => {
     repository.findOne.mockResolvedValue({
       getStartedVisited: true,
-      tenantSettingsVisited: true,
+      tenantSettingsSaved: true,
       templateCreated: false,
       eventCreated: true,
       dismissed: false,
@@ -56,7 +56,7 @@ describe('TenantTutorialService', () => {
 
     await expect(service.get('t-1')).resolves.toEqual({
       getStartedVisited: true,
-      tenantSettingsVisited: true,
+      tenantSettingsSaved: true,
       templateCreated: false,
       eventCreated: true,
       dismissed: false,

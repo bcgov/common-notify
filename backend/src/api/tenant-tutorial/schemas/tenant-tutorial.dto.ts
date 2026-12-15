@@ -7,7 +7,7 @@ export class TenantTutorialDto {
   getStartedVisited: boolean
 
   @ApiProperty({ description: 'The Settings page was opened, or the step was ticked' })
-  tenantSettingsVisited: boolean
+  tenantSettingsSaved: boolean
 
   @ApiProperty({ description: 'A template was created, or the step was ticked' })
   templateCreated: boolean
@@ -34,7 +34,7 @@ export class UpdateTenantTutorialDto {
   @ApiPropertyOptional({ enum: [true] })
   @IsOptional()
   @Equals(true)
-  tenantSettingsVisited?: true
+  tenantSettingsSaved?: true
 
   @ApiPropertyOptional({ enum: [true] })
   @IsOptional()

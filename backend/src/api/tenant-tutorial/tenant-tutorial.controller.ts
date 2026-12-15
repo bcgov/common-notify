@@ -31,7 +31,7 @@ const FLAG_ROLES: Record<TutorialFlag, CstarRole[]> = {
     CstarRole.NOTIFY_TEMPLATE_EDITOR,
     CstarRole.NOTIFY_OPERATIONS_ADMIN,
   ],
-  tenantSettingsVisited: [CstarRole.NOTIFY_OPERATIONS_ADMIN],
+  tenantSettingsSaved: [CstarRole.NOTIFY_OPERATIONS_ADMIN],
   templateCreated: [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN],
   eventCreated: [CstarRole.NOTIFY_TEMPLATE_EDITOR, CstarRole.NOTIFY_OPERATIONS_ADMIN],
   dismissed: [

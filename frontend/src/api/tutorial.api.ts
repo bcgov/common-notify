@@ -10,7 +10,7 @@ const BASE_URL = '/api/v1/frontend/tutorial'
 
 export interface TenantTutorial {
   getStartedVisited: boolean
-  tenantSettingsVisited: boolean
+  tenantSettingsSaved: boolean
   templateCreated: boolean
   eventCreated: boolean
   dismissed: boolean

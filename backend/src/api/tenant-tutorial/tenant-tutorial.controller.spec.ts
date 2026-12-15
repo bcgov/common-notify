@@ -12,7 +12,7 @@ import { CstarRole } from '../../enum/cstar-role.enum'
 describe('TenantTutorialController', () => {
   const state = {
     getStartedVisited: false,
-    tenantSettingsVisited: false,
+    tenantSettingsSaved: false,
     templateCreated: true,
     eventCreated: false,
     dismissed: false,
@@ -37,11 +37,11 @@ describe('TenantTutorialController', () => {
 
   it('marks the requested steps complete as the signed-in user', async () => {
     await expect(
-      controller.updateTutorial(req, { tenantSettingsVisited: true, dismissed: true }),
+      controller.updateTutorial(req, { tenantSettingsSaved: true, dismissed: true }),
     ).resolves.toBe(state)
     expect(service.markComplete).toHaveBeenCalledWith(
       't-1',
-      ['tenantSettingsVisited', 'dismissed'],
+      ['tenantSettingsSaved', 'dismissed'],
       'user-guid',
     )
   })
@@ -65,7 +65,7 @@ describe('TenantTutorialController', () => {
       'user-guid',
     )
 
-    for (const flag of ['tenantSettingsVisited', 'templateCreated', 'eventCreated']) {
+    for (const flag of ['tenantSettingsSaved', 'templateCreated', 'eventCreated']) {
       await expect(controller.updateTutorial(viewer, { [flag]: true })).rejects.toThrow(
         ForbiddenException,
       )
@@ -83,7 +83,7 @@ describe('TenantTutorialController', () => {
     )
 
     await expect(
-      controller.updateTutorial(editor, { tenantSettingsVisited: true }),
+      controller.updateTutorial(editor, { tenantSettingsSaved: true }),
     ).rejects.toThrow(ForbiddenException)
     expect(service.markComplete).toHaveBeenCalledTimes(1)
   })

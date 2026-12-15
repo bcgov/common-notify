@@ -18,7 +18,7 @@ export class TenantTutorialService {
     const row = await this.tenantTutorialRepository.findOne({ where: { tenantId } })
     return {
       getStartedVisited: row?.getStartedVisited ?? false,
-      tenantSettingsVisited: row?.tenantSettingsVisited ?? false,
+      tenantSettingsSaved: row?.tenantSettingsSaved ?? false,
       templateCreated: row?.templateCreated ?? false,
       eventCreated: row?.eventCreated ?? false,
       dismissed: row?.dismissed ?? false,

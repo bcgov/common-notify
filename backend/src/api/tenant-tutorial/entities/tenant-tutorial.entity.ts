@@ -13,8 +13,8 @@ export class TenantTutorial {
   @Column({ name: 'get_started_visited', default: false })
   getStartedVisited: boolean
 
-  @Column({ name: 'tenant_settings_visited', default: false })
-  tenantSettingsVisited: boolean
+  @Column({ name: 'tenant_settings_saved', default: false })
+  tenantSettingsSaved: boolean
 
   @Column({ name: 'template_created', default: false })
   templateCreated: boolean

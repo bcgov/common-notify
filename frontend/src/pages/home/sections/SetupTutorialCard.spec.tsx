@@ -38,7 +38,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const nothingDone: TenantTutorial = {
   getStartedVisited: false,
-  tenantSettingsVisited: false,
+  tenantSettingsSaved: false,
   templateCreated: false,
   eventCreated: false,
   dismissed: false,
@@ -111,7 +111,7 @@ describe('SetupTutorialCard', () => {
     vi.mocked(getTutorial).mockResolvedValue({
       ...nothingDone,
       getStartedVisited: true,
-      tenantSettingsVisited: true,
+      tenantSettingsSaved: true,
       templateCreated: true,
     })
     const { container } = render(<SetupTutorialCard />)

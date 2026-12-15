@@ -141,7 +141,7 @@ describe('TenantSettingsController', () => {
     expect(mockService.upsert).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
     expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
       'tenant-1',
-      'tenantSettingsVisited',
+      'tenantSettingsSaved',
       'user-1',
     )
   })
@@ -161,7 +161,7 @@ describe('TenantSettingsController', () => {
     expect(mockService.upsertSmsSettings).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
     expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
       'tenant-1',
-      'tenantSettingsVisited',
+      'tenantSettingsSaved',
       'user-1',
     )
   })
@@ -185,7 +185,7 @@ describe('TenantSettingsController', () => {
     expect(mockService.upsertEmailSettings).toHaveBeenCalledWith('tenant-1', dto, 'user-1')
     expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
       'tenant-1',
-      'tenantSettingsVisited',
+      'tenantSettingsSaved',
       'user-1',
     )
   })
