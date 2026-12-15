@@ -36,6 +36,7 @@ import {
   RenderedEmailContent,
 } from './email-template-layout.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 import {
   ALLOW_EMPTY_PERSONALISATION_VALUES,
   analyseTemplatePersonalisation,
@@ -58,6 +59,7 @@ export class TemplatesService {
     private readonly emailTemplateLayoutService: EmailTemplateLayoutService,
     private readonly configService: ConfigService,
     private readonly tenantSettingsService: TenantSettingsService,
+    private readonly tenantTutorialService: TenantTutorialService,
   ) {}
 
   public applyEmailLayout(
@@ -227,6 +229,8 @@ export class TemplatesService {
       createdBy: userId,
       createdByName: userName,
     })
+
+    await this.tenantTutorialService.recordStep(tenantId, 'templateCreated', userId)
 
     return this.toResponseDto(template)
   }

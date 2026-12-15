@@ -11,6 +11,7 @@ import { RenderingModule } from '../../services/rendering/rendering.module'
 import { TenantsService } from '../admin/tenants/tenants.service'
 import { EmailTemplateLayoutService } from './email-template-layout.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 
 describe('TemplatesService', () => {
   let service: TemplatesService
@@ -101,6 +102,7 @@ describe('TemplatesService', () => {
     findAll: vi.fn(),
   }
 
+  const mockTenantTutorialService = { recordStep: vi.fn() }
   const mockTenantSettingsService = {
     resolveSenderAddress: vi.fn().mockResolvedValue('noreply@gov.bc.ca'),
   }
@@ -138,6 +140,7 @@ describe('TemplatesService', () => {
           provide: TenantSettingsService,
           useValue: mockTenantSettingsService,
         },
+        { provide: TenantTutorialService, useValue: mockTenantTutorialService },
       ],
     }).compile()
 
@@ -955,6 +958,24 @@ describe('TemplatesService', () => {
         expect.objectContaining({
           bodyType: 'markdown',
         }),
+      )
+    })
+
+    it("completes the tenant's create-a-template tutorial step", async () => {
+      mockRepository.findByName.mockResolvedValue(null)
+      mockRepository.create.mockResolvedValue(mockTemplate)
+      mockRepository.createVersion.mockResolvedValue({})
+
+      await service.createTemplate(
+        'tenant-123',
+        { name: 'Test', channelCode: NotificationChannel.SMS, body: 'Hi' },
+        'user-123',
+      )
+
+      expect(mockTenantTutorialService.recordStep).toHaveBeenCalledWith(
+        'tenant-123',
+        'templateCreated',
+        'user-123',
       )
     })
 
