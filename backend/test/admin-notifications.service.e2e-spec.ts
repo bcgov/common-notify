@@ -64,7 +64,8 @@ describe('AdminNotificationsService (database)', () => {
       synchronize: true,
     })
     await dataSource.initialize()
-    // No entity: in the real schema the audit_history() trigger fills it (V29).
+    // No entity: in the real schema the notification_request_audit_history() trigger fills it
+    // (V92). UPDATE rows omit payload and recipients, as the seeded rows below do.
     await dataSource.query(`
       CREATE TABLE notify.notification_request_history (
         h_id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
