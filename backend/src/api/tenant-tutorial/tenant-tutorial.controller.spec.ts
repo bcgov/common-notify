@@ -82,9 +82,9 @@ describe('TenantTutorialController', () => {
       'user-guid',
     )
 
-    await expect(
-      controller.updateTutorial(editor, { tenantSettingsSaved: true }),
-    ).rejects.toThrow(ForbiddenException)
+    await expect(controller.updateTutorial(editor, { tenantSettingsSaved: true })).rejects.toThrow(
+      ForbiddenException,
+    )
     expect(service.markComplete).toHaveBeenCalledTimes(1)
   })
 

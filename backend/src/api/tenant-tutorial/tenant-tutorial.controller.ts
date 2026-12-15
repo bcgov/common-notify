@@ -46,7 +46,6 @@ const FLAG_ROLES: Record<TutorialFlag, CstarRole[]> = {
  * steps it can act on (see FLAG_ROLES), and may only mark those complete.
  */
 @ApiTags('tutorial')
-// Not part of the service API; kept out of the published spec.
 @ApiExcludeController()
 @Controller('frontend/tutorial')
 @UseGuards(NotifyFrontendRoleGuard)
