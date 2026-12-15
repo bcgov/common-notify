@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as GetStartedRouteImport } from './routes/get-started'
 import { Route as NotAuthorizedRouteImport } from './routes/not-authorized'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TemplateCreateRouteImport } from './routes/template-create'
@@ -49,6 +50,11 @@ const AdminRouteRoute = AdminRouteRouteImport.update({
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GetStartedRoute = GetStartedRouteImport.update({
+  id: '/get-started',
+  path: '/get-started',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotAuthorizedRoute = NotAuthorizedRouteImport.update({
@@ -174,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
   '/dashboard': typeof DashboardRoute
+  '/get-started': typeof GetStartedRoute
   '/not-authorized': typeof NotAuthorizedRoute
   '/settings': typeof SettingsRoute
   '/template-create': typeof TemplateCreateRoute
@@ -201,6 +208,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRoute
+  '/get-started': typeof GetStartedRoute
   '/not-authorized': typeof NotAuthorizedRoute
   '/settings': typeof SettingsRoute
   '/template-create': typeof TemplateCreateRoute
@@ -230,6 +238,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
   '/dashboard': typeof DashboardRoute
+  '/get-started': typeof GetStartedRoute
   '/not-authorized': typeof NotAuthorizedRoute
   '/settings': typeof SettingsRoute
   '/template-create': typeof TemplateCreateRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/dashboard'
+    | '/get-started'
     | '/not-authorized'
     | '/settings'
     | '/template-create'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/dashboard'
+    | '/get-started'
     | '/not-authorized'
     | '/settings'
     | '/template-create'
@@ -315,6 +326,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/dashboard'
+    | '/get-started'
     | '/not-authorized'
     | '/settings'
     | '/template-create'
@@ -344,6 +356,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRouteRoute: typeof AdminRouteRouteWithChildren
   DashboardRoute: typeof DashboardRoute
+  GetStartedRoute: typeof GetStartedRoute
   NotAuthorizedRoute: typeof NotAuthorizedRoute
   SettingsRoute: typeof SettingsRoute
   TemplateCreateRoute: typeof TemplateCreateRoute
@@ -379,6 +392,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/get-started': {
+      id: '/get-started'
+      path: '/get-started'
+      fullPath: '/get-started'
+      preLoaderRoute: typeof GetStartedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/not-authorized': {
@@ -582,6 +602,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRouteRoute: AdminRouteRouteWithChildren,
   DashboardRoute: DashboardRoute,
+  GetStartedRoute: GetStartedRoute,
   NotAuthorizedRoute: NotAuthorizedRoute,
   SettingsRoute: SettingsRoute,
   TemplateCreateRoute: TemplateCreateRoute,

@@ -8,6 +8,7 @@ import { FeatureFlagModule } from '../feature-flag/feature-flag.module'
 import { TemplatesModule } from '../templates/templates.module'
 import { TenantSettingsModule } from '../tenant-settings/tenant-settings.module'
 import { SmsNumbersModule } from '../sms-numbers/sms-numbers.module'
+import { TenantTutorialModule } from '../tenant-tutorial/tenant-tutorial.module'
 import { NotifyFrontendRoleGuard } from '../../common/guards/notify-frontend-role.guard'
 import { FeatureFlagGuard } from '../../common/guards/feature-flag.guard'
 import { PhoneNumberService } from '../notify/services/phone-number.service'
@@ -37,6 +38,7 @@ import { EventNotificationResolver } from './event-notification.resolver'
     TemplatesModule,
     TenantSettingsModule,
     SmsNumbersModule,
+    TenantTutorialModule,
   ],
   controllers: [EventsFrontendController],
   providers: [
