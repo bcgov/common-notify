@@ -15,6 +15,13 @@ import { smsPaceKey } from '../../../delivery-keys'
 const CONNECT_WAIT_MS = 2000
 
 /**
+ * Sends are spaced this much wider than the provider's limit. A slot is timed on Redis's clock,
+ * but each request takes its own time to reach AWS, so sends paced exactly 1/rate apart can
+ * arrive closer than that and be throttled.
+ */
+const INTERVAL_HEADROOM = 1.25
+
+/**
  * The longest a send waits for its number's slot. Each worker holds one slot at a time, so the
  * wait is normally at most (workers on every pod / rate); this only trips on a misconfiguration.
  */
@@ -56,7 +63,7 @@ export class SmsSendPacer implements OnModuleInit, OnModuleDestroy {
     const perSecond = configService.get<number>('awsSms.sendsPerSecondPerNumber') ?? 0
     const redisConfig = configService.get<RedisConfig>('redis')
     if (!redisConfig || !Number.isFinite(perSecond) || perSecond <= 0) return
-    this.intervalMs = Math.ceil(1000 / perSecond)
+    this.intervalMs = Math.ceil((1000 / perSecond) * INTERVAL_HEADROOM)
     this.redis = createSendPathRedisClient(redisConfig, SmsSendPacer.name)
   }
 

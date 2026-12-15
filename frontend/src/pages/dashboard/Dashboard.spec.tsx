@@ -19,10 +19,6 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
   useNavigate: () => navigateMock,
 }))
 
-vi.mock('@/pages/dashboard/sections/NotificationTemplatesSection', () => ({
-  NotificationTemplatesSection: () => <div data-testid="notification-templates-section" />,
-}))
-
 vi.mock('@/redux/thunks/notification.thunks', async () => {
   const { createAsyncThunk: createThunk } = await import('@reduxjs/toolkit')
   return {
