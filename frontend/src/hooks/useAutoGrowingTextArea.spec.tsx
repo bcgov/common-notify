@@ -21,6 +21,60 @@ describe('useAutoGrowingTextArea', () => {
     expect(textarea.style.height).toBe('803px')
   })
 
+  describe('after the user manually resizes the textarea', () => {
+    let contentHeight: number
+    const setup = () => {
+      contentHeight = 100
+      const { container, rerender } = render(<TextArea value="a" />)
+      const textarea = container.querySelector('textarea')!
+      textarea.style.border = '0'
+      Object.defineProperty(textarea, 'scrollHeight', {
+        configurable: true,
+        get: () => contentHeight,
+      })
+      rerender(<TextArea value="ab" />)
+      expect(textarea.style.height).toBe('100px')
+
+      // The browser's resize handle writes the dragged size to the inline height.
+      textarea.style.height = '300px'
+      return { textarea, rerender }
+    }
+
+    it('keeps the larger manual height while typing', () => {
+      const { textarea, rerender } = setup()
+
+      rerender(<TextArea value="abc" />)
+      expect(textarea.style.height).toBe('300px')
+
+      rerender(<TextArea value="ab" />)
+      expect(textarea.style.height).toBe('300px')
+    })
+
+    it('still grows past the manual height when the content needs it', () => {
+      const { textarea, rerender } = setup()
+
+      contentHeight = 400
+      rerender(<TextArea value="abc" />)
+      expect(textarea.style.height).toBe('400px')
+
+      contentHeight = 100
+      rerender(<TextArea value="ab" />)
+      expect(textarea.style.height).toBe('300px')
+    })
+
+    it('fits the content again once the body is emptied', () => {
+      const { textarea, rerender } = setup()
+
+      contentHeight = 40
+      rerender(<TextArea value="" />)
+      expect(textarea.style.height).toBe('40px')
+
+      contentHeight = 100
+      rerender(<TextArea value="a" />)
+      expect(textarea.style.height).toBe('100px')
+    })
+  })
+
   it('keeps the scroll position of scrolled ancestors while resizing', () => {
     const scroller = document.createElement('div')
     document.body.appendChild(scroller)

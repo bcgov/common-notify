@@ -30,10 +30,19 @@ const useAutoGrowingTextArea = (
   { measurementText }: AutoGrowingTextAreaOptions = {},
 ) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const lastSetHeight = useRef('')
+  const manualHeight = useRef(0)
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
+
+    // The resize handle writes the dragged size to the inline height. Keep it as a minimum
+    // until the body is emptied.
+    if (lastSetHeight.current && textarea.style.height !== lastSetHeight.current) {
+      manualHeight.current = Number.parseFloat(textarea.style.height) || 0
+    }
+    if (!value) manualHeight.current = 0
 
     // Collapsing to 'auto' briefly shortens the page, which clamps the scroll position of
     // any scrolled ancestor. Remember those positions so the page doesn't jump while typing.
@@ -52,7 +61,8 @@ const useAutoGrowingTextArea = (
       style.boxSizing === 'border-box'
         ? Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth)
         : 0
-    textarea.style.height = `${contentHeight + borderHeight}px`
+    textarea.style.height = `${Math.max(contentHeight + borderHeight, manualHeight.current)}px`
+    lastSetHeight.current = textarea.style.height
 
     for (const [el, scrollTop] of scrolledAncestors) el.scrollTop = scrollTop
   }, [measurementText, value])
