@@ -1,0 +1,72 @@
+@import '../variables';
+
+.tutorial-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: $spacing-md;
+  padding: $spacing-lg;
+  border: 1px solid $border-default;
+  border-radius: 4px;
+  background: $surface-info;
+  color: $dark-text;
+
+  .tutorial-card__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: $spacing-md;
+    width: 100%;
+
+    // Dismiss: a plain text action, not the design system's blue underlined link
+    .bcds-react-aria-Button.link {
+      color: $dark-text;
+      text-decoration: none;
+    }
+  }
+
+  .tutorial-card__title {
+    margin: 0;
+    font-size: $font-size-xl;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .tutorial-card__intro {
+    margin: 0;
+    font-size: $font-size-sm;
+  }
+
+  .tutorial-card__steps {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-md;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tutorial-card__step-title {
+    font-size: $font-size-sm;
+    font-weight: 700;
+  }
+
+  // Lines up with the checkbox label, past the box itself
+  .tutorial-card__step-body {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-xs;
+    padding-left: 1.75rem;
+    font-size: $font-size-sm;
+
+    p {
+      margin: 0;
+    }
+
+    a {
+      color: var(--typography-color-link, #255a90);
+      text-decoration: underline;
+    }
+  }
+}

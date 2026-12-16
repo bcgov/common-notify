@@ -8,6 +8,7 @@ import { TemplatesModule } from '../templates/templates.module'
 import { TenantSettingsModule } from '../tenant-settings/tenant-settings.module'
 import { SmsNumbersModule } from '../sms-numbers/sms-numbers.module'
 import { ApiKeysModule } from '../api-keys/api-keys.module'
+import { TenantTutorialModule } from '../tenant-tutorial/tenant-tutorial.module'
 import { NotifyFrontendRoleGuard } from '../../common/guards/notify-frontend-role.guard'
 import { NotifyServiceGuard } from '../../common/guards/notify-service.guard'
 import { FeatureFlagGuard } from '../../common/guards/feature-flag.guard'
@@ -40,6 +41,7 @@ import { EventNotificationResolver } from './event-notification.resolver'
     SmsNumbersModule,
     // ApiKeyConsumer repository for NotifyServiceGuard on EventsController.
     ApiKeysModule,
+    TenantTutorialModule,
   ],
   controllers: [EventsController, EventsFrontendController],
   providers: [
