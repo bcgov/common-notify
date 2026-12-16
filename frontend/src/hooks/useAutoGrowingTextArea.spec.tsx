@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import useAutoGrowingTextArea from './useAutoGrowingTextArea'
 
 const TextArea = ({ value }: { value: string }) => {
@@ -72,6 +72,98 @@ describe('useAutoGrowingTextArea', () => {
       contentHeight = 100
       rerender(<TextArea value="a" />)
       expect(textarea.style.height).toBe('100px')
+    })
+  })
+
+  describe('while the user drags the resize handle', () => {
+    let notifyResize: () => void
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      document.body.innerHTML = ''
+    })
+
+    const rect = (el: Element, top: number, bottom: number) =>
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top, bottom } as DOMRect)
+
+    // A scrolling panel from 100 to 700 on screen, holding the textarea and optionally a
+    // sticky bar.
+    const setup = ({ stickyBarTop }: { stickyBarTop?: number } = {}) => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            notifyResize = callback
+          }
+          observe() {}
+          disconnect() {}
+        },
+      )
+      const scroller = document.createElement('div')
+      scroller.style.overflowY = 'auto'
+      document.body.appendChild(scroller)
+      const { container, rerender } = render(<TextArea value="a" />, { container: scroller })
+      const textarea = container.querySelector('textarea')!
+      rect(scroller, 100, 700)
+      if (stickyBarTop !== undefined) {
+        const stickyBar = document.createElement('div')
+        stickyBar.className = 'sticky-bar'
+        scroller.appendChild(stickyBar)
+        rect(stickyBar, stickyBarTop, stickyBarTop + 80)
+      }
+      scroller.scrollTop = 200
+      return { scroller, textarea, rerender }
+    }
+
+    it('scrolls so the bottom edge stays above the sticky bar', () => {
+      const { scroller, textarea } = setup({ stickyBarTop: 620 })
+
+      textarea.style.height = '500px'
+      rect(textarea, 150, 650)
+      notifyResize()
+
+      expect(scroller.scrollTop).toBe(230)
+    })
+
+    it("keeps the textarea's scroll-margin-bottom clear above the sticky bar", () => {
+      const { scroller, textarea } = setup({ stickyBarTop: 620 })
+      textarea.style.scrollMarginBottom = '40px'
+
+      textarea.style.height = '500px'
+      rect(textarea, 150, 650)
+      notifyResize()
+
+      expect(scroller.scrollTop).toBe(270)
+    })
+
+    it('scrolls so the bottom edge stays inside the panel when there is no sticky bar', () => {
+      const { scroller, textarea } = setup()
+
+      textarea.style.height = '640px'
+      rect(textarea, 100, 740)
+      notifyResize()
+
+      expect(scroller.scrollTop).toBe(240)
+    })
+
+    it('does not scroll while the bottom edge is still visible', () => {
+      const { scroller, textarea } = setup({ stickyBarTop: 620 })
+
+      textarea.style.height = '400px'
+      rect(textarea, 150, 550)
+      notifyResize()
+
+      expect(scroller.scrollTop).toBe(200)
+    })
+
+    it('does not scroll when the textarea resized itself to fit its content', () => {
+      const { scroller, textarea, rerender } = setup({ stickyBarTop: 620 })
+      Object.defineProperty(textarea, 'scrollHeight', { configurable: true, get: () => 500 })
+
+      rerender(<TextArea value="ab" />)
+      rect(textarea, 150, 650)
+      notifyResize()
+
+      expect(scroller.scrollTop).toBe(200)
     })
   })
 

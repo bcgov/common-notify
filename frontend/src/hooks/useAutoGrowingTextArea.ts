@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 type AutoGrowingTextAreaOptions = {
   measurementText?: string
@@ -66,6 +66,38 @@ const useAutoGrowingTextArea = (
 
     for (const [el, scrollTop] of scrolledAncestors) el.scrollTop = scrollTop
   }, [measurementText, value])
+
+  // While the user drags the resize handle down, scroll so the bottom edge stays above the
+  // sticky bar (or the bottom of the scrolling panel), less the textarea's
+  // scroll-margin-bottom. The browser sizes the textarea to reach the pointer, so it keeps
+  // growing as the page scrolls up beneath the pointer.
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea || typeof ResizeObserver === 'undefined') return
+
+    const observer = new ResizeObserver(() => {
+      // Our own fit-to-content resizes match lastSetHeight; only manual drags differ.
+      if (textarea.style.height === lastSetHeight.current) return
+
+      let scroller = textarea.parentElement
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+        scroller = scroller.parentElement
+      }
+      if (!scroller) return
+
+      const stickyBar = scroller.querySelector('.sticky-bar')
+      const visibleBottom = Math.min(
+        scroller.getBoundingClientRect().bottom,
+        stickyBar?.getBoundingClientRect().top ?? Infinity,
+      )
+      // scroll-margin-bottom on the textarea sets the gap to keep above that edge.
+      const gap = Number.parseFloat(getComputedStyle(textarea).scrollMarginBottom) || 0
+      const hiddenHeight = textarea.getBoundingClientRect().bottom + gap - visibleBottom
+      if (hiddenHeight > 0) scroller.scrollTop += hiddenHeight
+    })
+    observer.observe(textarea)
+    return () => observer.disconnect()
+  }, [])
 
   return textareaRef
 }
