@@ -565,6 +565,19 @@ describe('InlineRenderingService', () => {
       })
     })
 
+    it('should pass params through unchanged when asked to keep their shapes', async () => {
+      const content: NotifyContent = { body: '{{user.name}}', renderer: 'handlebars' }
+      mockRenderer.renderEmail.mockResolvedValue({ subject: 'Notification', body: 'Jo' })
+      mockRenderer.renderSms.mockResolvedValue({ body: 'Jo' })
+      const params = { user: { name: 'Jo' }, items: ['a', 'b'] }
+
+      await service.renderEmail(content, params, { keepParamShapes: true })
+      await service.renderSms(content, params, { keepParamShapes: true })
+
+      expect(mockRenderer.renderEmail.mock.calls[0][0].personalisation).toBe(params)
+      expect(mockRenderer.renderSms.mock.calls[0][0].personalisation).toBe(params)
+    })
+
     it('should handle array params', async () => {
       const content: NotifyContent = {
         body: 'Items: {{items}}',
