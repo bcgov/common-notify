@@ -260,6 +260,26 @@
   padding-right: 0;
 }
 
+// Template preview: a 372px values column and a 654px preview column. The data pane's width also
+// covers its padding, scrollbar and right border, as in the test send modal. The modal's width is
+// both panes plus the preview pane's padding and the modal's 1px border on each side.
+$template-preview-data-width: calc(372px + #{$spacing-lg * 2} + 1px);
+
+.bcds-react-aria-Modal:has(.notification-preview.template-preview) {
+  width: calc(#{$template-preview-data-width} + 654px + #{$spacing-lg * 2} + 2px);
+}
+
+.template-preview .notification-preview__data {
+  width: $template-preview-data-width;
+}
+
+// Stacked panes go full width, as in the base modal.
+@media (max-width: $breakpoint-md) {
+  .template-preview .notification-preview__data {
+    width: 100%;
+  }
+}
+
 // The preview tabs sit directly on the output they switch, so the pane's gap is dropped here
 // and only the intro keeps space below it.
 .template-preview .notification-preview__output-pane {
