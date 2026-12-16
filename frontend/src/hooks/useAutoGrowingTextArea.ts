@@ -35,12 +35,26 @@ const useAutoGrowingTextArea = (
     const textarea = textareaRef.current
     if (!textarea) return
 
+    // Collapsing to 'auto' briefly shortens the page, which clamps the scroll position of
+    // any scrolled ancestor. Remember those positions so the page doesn't jump while typing.
+    const scrolledAncestors: [Element, number][] = []
+    for (let el = textarea.parentElement; el; el = el.parentElement) {
+      if (el.scrollTop) scrolledAncestors.push([el, el.scrollTop])
+    }
+
     textarea.style.height = 'auto'
     const contentHeight =
       !value && measurementText
         ? measureTextHeight(textarea, measurementText)
         : textarea.scrollHeight
-    textarea.style.height = `${contentHeight}px`
+    const style = getComputedStyle(textarea)
+    const borderHeight =
+      style.boxSizing === 'border-box'
+        ? Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth)
+        : 0
+    textarea.style.height = `${contentHeight + borderHeight}px`
+
+    for (const [el, scrollTop] of scrolledAncestors) el.scrollTop = scrollTop
   }, [measurementText, value])
 
   return textareaRef
