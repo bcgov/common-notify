@@ -129,7 +129,11 @@ function visitHandlebarsNode(
     case 'BlockStatement': {
       const helperName = getHandlebarsPathName(node.path)
       const nextScopedDepth =
-        helperName === 'with' || helperName === 'each' ? scopedDepth + 1 : scopedDepth
+        helperName === 'with' ||
+        helperName === 'each' ||
+        opensDataScope(node, helperName, scopedDepth, personalisation)
+          ? scopedDepth + 1
+          : scopedDepth
 
       collectHandlebarsReference(node, placeholders, scopedDepth)
       const selectedConditionalBranch = selectHandlebarsConditionalBranch(
@@ -193,6 +197,30 @@ function selectHandlebarsConditionalBranch(
   const rendersProgram = helperName === 'if' ? conditionIsTruthy : !conditionIsTruthy
 
   return rendersProgram ? 'program' : 'inverse'
+}
+
+/**
+ * Whether a bare section (`{{#items}}`) renders its contents against the value it is given, as
+ * Handlebars does for a list (once per item) or an object. The names inside are then the value's
+ * own, not top-level keys. Given `true`, a string or nothing, it keeps the outer data.
+ */
+function opensDataScope(
+  node: any,
+  helperName: string | undefined,
+  scopedDepth: number,
+  personalisation?: Record<string, unknown>,
+): boolean {
+  const isBareSection =
+    helperName !== undefined &&
+    !HANDLEBARS_CONTROL_NAMES.has(helperName) &&
+    !node.params?.length &&
+    !node.hash?.pairs?.length
+  if (!isBareSection || scopedDepth !== 0 || !personalisation) {
+    return false
+  }
+
+  const resolved = resolveOwnPath(personalisation, node.path?.original)
+  return resolved.found && typeof resolved.value === 'object' && resolved.value !== null
 }
 
 function resolveOwnPath(
