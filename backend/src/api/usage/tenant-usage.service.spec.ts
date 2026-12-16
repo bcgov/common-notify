@@ -510,6 +510,30 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
     ])
   })
 
+  it.each([
+    ['tenantName', 't.name', 'sort_name'],
+    ['ministryName', 't.ministry_name', 'sort_ministry'],
+    ['description', 't.description', 'sort_description'],
+  ])(
+    'sorts %s before pagination, case-insensitively with blanks last',
+    async (field, column, alias) => {
+      for (const direction of ['ASC', 'DESC'] as const) {
+        const { service, tenantQb } = setup()
+        await service.getAllTenantsUsage({ ...parsed(), sorts: [{ field, direction }] })
+        expect(tenantQb.log.filter(([prop]) => prop === 'addSelect')).toContainEqual([
+          'addSelect',
+          `LOWER(NULLIF(BTRIM(${column}), ''))`,
+          alias,
+        ])
+        expect(tenantQb.log.filter(([prop]) => prop === 'addOrderBy')).toEqual([
+          ['addOrderBy', alias, direction, 'NULLS LAST'],
+          ['addOrderBy', 't.name', 'ASC'],
+          ['addOrderBy', 't.id', 'ASC'],
+        ])
+      }
+    },
+  )
+
   it('returns no rows without querying limits when no tenant matches', async () => {
     const { service, limitQb } = setup({ tenants: [] })
 

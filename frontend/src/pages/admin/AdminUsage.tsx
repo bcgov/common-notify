@@ -10,6 +10,7 @@ import {
   setAdminLimit,
   setAdminSearch,
   setAdminFilter,
+  setAdminSort,
 } from '@/redux/slices/usage.slice'
 import UserService from '@/service/user-service'
 import PageHeading from '@/components/PageHeading'
@@ -53,6 +54,8 @@ const AdminUsage: FC = () => {
     adminCount,
     adminSearch,
     adminFilters,
+    adminSortBy,
+    adminSortOrder,
     adminError,
   } = useAppSelector((state) => state.usage)
   const isAdmin = UserService.hasRole('NOTIFY_ADMIN')
@@ -82,7 +85,16 @@ const AdminUsage: FC = () => {
     if (isAdmin) {
       dispatch(fetchAllTenantsUsage())
     }
-  }, [isAdmin, adminPage, adminLimit, adminSearch, adminFilters, dispatch])
+  }, [
+    isAdmin,
+    adminPage,
+    adminLimit,
+    adminSearch,
+    adminFilters,
+    adminSortBy,
+    adminSortOrder,
+    dispatch,
+  ])
 
   if (!isAdmin) {
     return <NotAuthorized />
@@ -113,11 +125,15 @@ const AdminUsage: FC = () => {
     {
       key: 'tenantName',
       label: 'Tenant',
+      sortable: true,
+      sortType: 'text',
       render: (_, tenant) => <span className="fw-semibold">{tenant.tenantName}</span>,
     },
     {
       key: 'ministryName',
       label: 'Ministry',
+      sortable: true,
+      sortType: 'text',
       width: '18.5%',
       render: (_, tenant) => (
         <span
@@ -137,6 +153,8 @@ const AdminUsage: FC = () => {
     {
       key: 'description',
       label: 'Tenant description',
+      sortable: true,
+      sortType: 'text',
       width: '31.2%',
       render: (_, tenant) => (
         <span
@@ -212,6 +230,11 @@ const AdminUsage: FC = () => {
         search={adminSearch}
         onClearSearch={clearSearch}
         activeFilters={adminFilters}
+        sortBy={adminSortBy ?? undefined}
+        sortOrder={adminSortOrder}
+        onSort={(sortBy, sortOrder) =>
+          dispatch(setAdminSort({ sortBy: sortOrder ? sortBy : null, sortOrder }))
+        }
         onFilter={handleFilter}
         currentPage={adminPage}
         pageSize={adminLimit}

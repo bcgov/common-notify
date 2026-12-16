@@ -131,6 +131,8 @@ export default function MonitorTenantUsage() {
     {
       key: 'tenantName',
       label: 'Tenant',
+      sortable: true,
+      sortType: 'text',
       render: (_, row) => (
         <strong className="monitor-tenant-usage__tenant" title={row.tenantName}>
           {row.tenantName}
@@ -140,6 +142,8 @@ export default function MonitorTenantUsage() {
     {
       key: 'ministryName',
       label: 'Ministry',
+      sortable: true,
+      sortType: 'text',
       render: (_, row) => (
         <span className="monitor-tenant-usage__clamp" title={row.ministryName?.trim() || undefined}>
           {row.ministryName?.trim() || '—'}
@@ -149,6 +153,8 @@ export default function MonitorTenantUsage() {
     {
       key: 'description',
       label: 'Tenant description',
+      sortable: true,
+      sortType: 'text',
       render: (_, row) => (
         <span className="monitor-tenant-usage__clamp" title={row.description?.trim() || undefined}>
           {row.description?.trim() || '—'}
@@ -230,6 +236,7 @@ export default function MonitorTenantUsage() {
     {
       key: 'tenantId',
       label: 'Action',
+      className: 'monitor-tenant-usage__actions',
       render: (_, row) =>
         row.dailyLimit === null || row.annualLimit === null ? (
           <span className="text-muted">Not set</span>

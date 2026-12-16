@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type * as Router from '@tanstack/react-router'
 import { render, screen, userEvent, waitFor, within } from '@/test-utils'
 import { getAllTenantsUsage, updateTenantLimits } from '@/api/usage.api'
 import type { AdminTenantUsageRow } from '@/api/usage.api'
@@ -7,7 +8,7 @@ import { showErrorToast, showSuccessToast } from '@/redux/utils/toastUtils'
 import MonitorTenantUsage from './MonitorTenantUsage'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  ...(await importOriginal<typeof Router>()),
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }))
 
@@ -131,6 +132,26 @@ describe('MonitorTenantUsage', () => {
     )
   })
 
+  it.each([
+    ['Tenant', 'tenantName'],
+    ['Ministry', 'ministryName'],
+    ['Tenant description', 'description'],
+  ])('sorts %s across pages and clears the selected order', async (label, field) => {
+    render(<MonitorTenantUsage />)
+    await loaded()
+    for (const [option, sort] of [
+      ['A to Z', field],
+      ['Z to A', `-${field}`],
+      ['Z to A', undefined],
+    ]) {
+      await userEvent.click(screen.getByRole('button', { name: `Column options for ${label}` }))
+      await userEvent.click(screen.getByRole('menuitem', { name: option! }))
+      await waitFor(() =>
+        expect(getAllTenantsUsage).toHaveBeenLastCalledWith(1, 15, undefined, undefined, sort),
+      )
+    }
+  })
+
   it('paginates by tenant and resets to page one when the page size changes', async () => {
     vi.mocked(getAllTenantsUsage).mockResolvedValue(response([row], 40))
     render(<MonitorTenantUsage />)
@@ -155,7 +176,7 @@ describe('MonitorTenantUsage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit SMS limits for Parks' }))
     const dialog = screen.getByRole('dialog', { name: 'Edit SMS Limits' })
     expect(within(dialog).getByText('Parks')).toBeInTheDocument()
-    const daily = within(dialog).getByRole('spinbutton', { name: 'Daily maximum' })
+    const daily = within(dialog).getByLabelText('Daily maximum', { selector: 'input' })
     expect(daily).toHaveValue('50')
     await userEvent.clear(daily)
     await userEvent.type(daily, '60')

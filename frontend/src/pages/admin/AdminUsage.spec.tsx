@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '@/test-utils'
-import reducer, { setAdminFilter, setAdminSearch } from '@/redux/slices/usage.slice'
+import reducer, { setAdminFilter, setAdminSearch, setAdminSort } from '@/redux/slices/usage.slice'
 import { showErrorToast, showSuccessToast } from '@/redux/utils/toastUtils'
 import AdminUsage from './AdminUsage'
 import { getAdminUsageSummary, setTenantSending } from '@/api/usage.api'
@@ -141,12 +141,35 @@ describe('AdminUsage', () => {
       'Channel',
       'Action',
     ])
+    expect(screen.getByRole('button', { name: 'Column options for Ministry' })).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Column options for Ministry' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Column options for Tenant description' }),
-    ).not.toBeInTheDocument()
+      screen.getByRole('button', { name: 'Column options for Tenant description' }),
+    ).toBeInTheDocument()
+  })
+  it.each([
+    ['Tenant', 'tenantName'],
+    ['Ministry', 'ministryName'],
+    ['Tenant description', 'description'],
+  ])('offers alphabetical sorting for %s', async (label, field) => {
+    setup({ adminRows: [row], adminCount: 1 })
+    for (const [option, sortOrder] of [
+      ['A to Z', 'asc'],
+      ['Z to A', 'desc'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name: `Column options for ${label}` }))
+      await userEvent.click(screen.getByRole('menuitem', { name: option }))
+      expect(mocks.dispatch).toHaveBeenLastCalledWith(setAdminSort({ sortBy: field, sortOrder }))
+    }
+  })
+  it('marks the active text sort and clears it when selected again', async () => {
+    setup({ adminRows: [row], adminCount: 1, adminSortBy: 'ministryName', adminSortOrder: 'asc' })
+    expect(screen.getByRole('columnheader', { name: /Ministry/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Column options for Ministry' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'A to Z' }))
+    expect(mocks.dispatch).toHaveBeenLastCalledWith(setAdminSort({ sortBy: null, sortOrder: null }))
   })
   it('renders API ministry and description with two-line truncation and full text titles', () => {
     const ministryName = 'Children and Family Development'
