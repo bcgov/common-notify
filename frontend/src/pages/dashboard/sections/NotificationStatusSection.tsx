@@ -7,7 +7,7 @@ import PageSubHeading from '../../../components/PageSubHeading'
  */
 export const NotificationStatusSection: FC = () => {
   return (
-    <section className="page__section">
+    <section className="page__section page__section--status">
       <PageSubHeading title="Notification Status" />
       <NotificationStatusTable />
     </section>

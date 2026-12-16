@@ -18,6 +18,7 @@ import { NotifyFrontendRoleGuard } from '../../common/guards/notify-frontend-rol
 import { ApiKeysModule } from '../api-keys/api-keys.module'
 import { TenantSettingsModule } from '../tenant-settings/tenant-settings.module'
 import { EmailLogoModule } from '../email-logo/email-logo.module'
+import { TenantTutorialModule } from '../tenant-tutorial/tenant-tutorial.module'
 import { EmailTemplateLayoutService } from './email-template-layout.service'
 
 /**
@@ -46,6 +47,7 @@ import { EmailTemplateLayoutService } from './email-template-layout.service'
     ApiKeysModule,
     TenantSettingsModule,
     EmailLogoModule,
+    TenantTutorialModule,
     forwardRef(() => NotifyModule),
   ],
   controllers: [TemplatesController, TemplatesFrontendController],
