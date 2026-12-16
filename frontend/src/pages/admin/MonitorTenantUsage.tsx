@@ -317,8 +317,8 @@ export default function MonitorTenantUsage() {
       />
       {editingRow && (
         <EditModal
-          isOpen={editingRow !== null}
-          title={editingRow ? `Edit ${formatChannel(editingRow.channel)} Limits` : ''}
+          isOpen={true}
+          title={`Edit ${formatChannel(editingRow.channel)} Limits`}
           isSaving={saving}
           onClose={() => {
             if (!saving) setEditingRow(null)
