@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FC } from 'react'
 import { getAdminUsageSummary } from '@/api/usage.api'
 import { useNotifyTenantNames } from '@/hooks/useNotifyTenantNames'
-import type { AdminTenantUsageRow, AdminUsageSummary } from '@/api/usage.api'
+import type { AdminUsageSummary } from '@/api/usage.api'
 import { useAppSelector, useAppDispatch } from '@/redux/hooks'
-import { fetchAllTenantsUsage, updateTenantLimits } from '@/redux/thunks/usage.thunks'
+import { fetchAllTenantsUsage } from '@/redux/thunks/usage.thunks'
 import {
   setAdminPage,
   setAdminLimit,
@@ -13,39 +13,24 @@ import {
 } from '@/redux/slices/usage.slice'
 import UserService from '@/service/user-service'
 import PageHeading from '@/components/PageHeading'
-import { channelFilterOptions, formatChannel } from '@/utils/channels'
+import { channelFilterOptions } from '@/utils/channels'
 import TypeaheadSearchField from '@/components/TypeaheadSearchField'
 import { ChannelBadge } from '@/components/ChannelBadge'
 import RowActionsMenu from '@/components/RowActionsMenu'
 import DataTable from '@/components/DataTable/DataTable'
 import type { TableColumn } from '@/components/DataTable/DataTable'
 import NotAuthorized from '@/components/NotAuthorized'
-import EditModal from '@/components/EditModal'
-import NumberInputField from '@/components/NumberInputField'
-import { showSuccessToast, showErrorToast } from '@/redux/utils/toastUtils'
+import { showErrorToast } from '@/redux/utils/toastUtils'
 import TenantSendingCell from './TenantSendingCell'
 import TenantSendingDialog from './TenantSendingDialog'
 import { adoptionSummaryText, groupUsageByTenant } from '@/utils/usage'
 import type { AdminTenantUsage } from '@/utils/usage'
 
-const rowKeyOf = (row: AdminTenantUsageRow) => `${row.tenantId}-${row.channel}`
-
 const SENDING_ACTION = 'sending'
-const LIMITS_ACTION_PREFIX = 'limits:'
 
-/** The ⋮ menu's groups for a tenant: edit each channel that has limits, then the sending toggle. */
+/** Manage tenants controls sending; limit editing lives on Monitor tenant usage. */
 function tenantActionGroups(tenant: AdminTenantUsage) {
   return [
-    {
-      id: 'limits',
-      // Limits are created with the tenant, so a channel without them has nothing to edit.
-      actions: tenant.channels
-        .filter((row) => row.dailyLimit !== null && row.annualLimit !== null)
-        .map((row) => ({
-          id: `${LIMITS_ACTION_PREFIX}${row.channel}`,
-          label: `Edit ${formatChannel(row.channel)} limits`,
-        })),
-    },
     {
       id: SENDING_ACTION,
       actions: [
@@ -68,14 +53,10 @@ const AdminUsage: FC = () => {
     adminCount,
     adminSearch,
     adminFilters,
-    adminUpdatingKey,
     adminError,
   } = useAppSelector((state) => state.usage)
   const isAdmin = UserService.hasRole('NOTIFY_ADMIN')
   const [searchInput, setSearchInput] = useState(adminSearch)
-  const [editingRow, setEditingRow] = useState<AdminTenantUsageRow | null>(null)
-  const [dailyLimit, setDailyLimit] = useState(0)
-  const [annualLimit, setAnnualLimit] = useState(0)
   const [summary, setSummary] = useState<AdminUsageSummary | null>(null)
   const [sendingTarget, setSendingTarget] = useState<AdminTenantUsage | null>(null)
 
@@ -107,8 +88,6 @@ const AdminUsage: FC = () => {
     return <NotAuthorized />
   }
 
-  const isSaving = editingRow ? adminUpdatingKey === rowKeyOf(editingRow) : false
-
   function handleLimitChange(newLimit: number) {
     dispatch(setAdminLimit(newLimit))
   }
@@ -126,53 +105,8 @@ const AdminUsage: FC = () => {
     dispatch(setAdminFilter({ field: key, values }))
   }
 
-  function openEdit(row: AdminTenantUsageRow) {
-    setEditingRow(row)
-    setDailyLimit(row.dailyLimit ?? 0)
-    setAnnualLimit(row.annualLimit ?? 0)
-  }
-
   function handleTenantAction(tenant: AdminTenantUsage, actionId: string) {
-    if (actionId === SENDING_ACTION) {
-      setSendingTarget(tenant)
-      return
-    }
-    const channel = actionId.slice(LIMITS_ACTION_PREFIX.length)
-    const row = tenant.channels.find((candidate) => candidate.channel === channel)
-    if (row) openEdit(row)
-  }
-
-  function closeEdit() {
-    setEditingRow(null)
-  }
-
-  async function handleSaveLimits() {
-    if (!editingRow) return
-    if (
-      !Number.isInteger(dailyLimit) ||
-      dailyLimit < 1 ||
-      !Number.isInteger(annualLimit) ||
-      annualLimit < 1
-    ) {
-      showErrorToast('Daily and annual limits must be whole numbers of at least 1')
-      return
-    }
-    try {
-      await dispatch(
-        updateTenantLimits({
-          tenantId: editingRow.tenantId,
-          channel: editingRow.channel,
-          dailyLimit,
-          annualLimit,
-        }),
-      ).unwrap()
-      showSuccessToast(
-        `${formatChannel(editingRow.channel)} limits updated for ${editingRow.tenantName}`,
-      )
-      closeEdit()
-    } catch (error) {
-      showErrorToast(typeof error === 'string' ? error : 'Failed to update limits')
-    }
+    if (actionId === SENDING_ACTION) setSendingTarget(tenant)
   }
 
   const columns: TableColumn<AdminTenantUsage>[] = [
@@ -299,34 +233,6 @@ const AdminUsage: FC = () => {
           }}
         />
       )}
-
-      <EditModal
-        isOpen={editingRow !== null}
-        title={editingRow ? `Edit ${formatChannel(editingRow.channel)} limits` : ''}
-        isSaving={isSaving}
-        onClose={closeEdit}
-        onSave={handleSaveLimits}
-      >
-        <p className="text-muted mb-3">{editingRow?.tenantName}</p>
-        <div className="d-flex flex-column gap-3">
-          <NumberInputField
-            id="edit-daily-limit"
-            label="Daily maximum"
-            value={dailyLimit}
-            min={1}
-            disabled={isSaving}
-            onChange={setDailyLimit}
-          />
-          <NumberInputField
-            id="edit-annual-limit"
-            label="Annual maximum"
-            value={annualLimit}
-            min={1}
-            disabled={isSaving}
-            onChange={setAnnualLimit}
-          />
-        </div>
-      </EditModal>
     </div>
   )
 }

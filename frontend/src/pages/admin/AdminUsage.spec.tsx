@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, userEvent, waitFor, fireEvent, within } from '@/test-utils'
+import { render, screen, userEvent, waitFor, within } from '@/test-utils'
 import reducer, { setAdminFilter, setAdminSearch } from '@/redux/slices/usage.slice'
 import { showErrorToast, showSuccessToast } from '@/redux/utils/toastUtils'
 import AdminUsage from './AdminUsage'
-import { updateTenantLimits } from '@/redux/thunks/usage.thunks'
-import type * as UsageThunks from '@/redux/thunks/usage.thunks'
 import { getAdminUsageSummary, setTenantSending } from '@/api/usage.api'
 import type * as UsageApi from '@/api/usage.api'
 
@@ -13,16 +11,10 @@ vi.mock('@/api/usage.api', async (importOriginal) => ({
   getAdminUsageSummary: vi.fn(),
   setTenantSending: vi.fn(),
 }))
-vi.mock('@/redux/thunks/usage.thunks', async (importOriginal) => {
-  const actual = await importOriginal<typeof UsageThunks>()
-  return { ...actual, updateTenantLimits: vi.fn(actual.updateTenantLimits) }
-})
-
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   dispatch: vi.fn(),
   admin: true,
-  save: vi.fn(),
 }))
 vi.mock('@/redux/hooks', () => ({
   useAppSelector: (select: (state: unknown) => unknown) => select(mocks.state),
@@ -73,8 +65,6 @@ describe('AdminUsage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.admin = true
-    mocks.save.mockResolvedValue(undefined)
-    mocks.dispatch.mockReturnValue({ unwrap: () => mocks.save() })
     vi.mocked(getAdminUsageSummary).mockResolvedValue({
       tenants: 42,
       sentThisFiscalYear: 30,
@@ -192,44 +182,6 @@ describe('AdminUsage', () => {
     setup({ adminError: 'Service unavailable' })
     expect(screen.getByRole('alert')).toHaveTextContent('Service unavailable')
   })
-  it('allows authorized users to edit and save', async () => {
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Daily maximum' }), {
-      target: { value: '60' },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(showSuccessToast).toHaveBeenCalled())
-    expect(updateTenantLimits).toHaveBeenCalledWith({
-      tenantId: 'tenant',
-      channel: 'SMS',
-      dailyLimit: 60,
-      annualLimit: 1000,
-    })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-  it('validates numeric input without saving', async () => {
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Daily maximum' }), {
-      target: { value: '0' },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(showErrorToast).toHaveBeenCalled()
-    expect(mocks.save).not.toHaveBeenCalled()
-  })
-  it.each(['Save unavailable', new Error('failure')])('reports save errors: %s', async (error) => {
-    mocks.save.mockRejectedValue(error)
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() =>
-      expect(showErrorToast).toHaveBeenCalledWith(
-        typeof error === 'string' ? error : 'Failed to update limits',
-      ),
-    )
-    expect(screen.getByRole('spinbutton', { name: 'Daily maximum' })).toBeInTheDocument()
-  })
   it('commits a trimmed tenant search when Search is pressed', async () => {
     setup({ adminRows: [row], adminCount: 1 })
     await userEvent.type(screen.getByRole('combobox', { name: 'Search tenants' }), '  Hydro ')
@@ -320,15 +272,11 @@ describe('AdminUsage', () => {
       vi.mocked(setTenantSending).mockResolvedValue({ sendingEnabled: false })
     })
 
-    it('offers each channel with limits and the sending toggle in one menu', async () => {
+    it('keeps limit editing on monitoring and offers only the sending toggle', async () => {
       setup({ adminRows: [emailRow, row], adminCount: 1 })
       await userEvent.click(screen.getByRole('button', { name: 'Actions for Test Tenant' }))
       const items = await screen.findAllByRole('menuitem')
-      expect(items.map((item) => item.textContent)).toEqual([
-        'Edit Email limits',
-        'Edit SMS limits',
-        'Disable sending',
-      ])
+      expect(items.map((item) => item.textContent)).toEqual(['Disable sending'])
     })
 
     it('marks a disabled tenant, with why, who and when on separate lines', async () => {
