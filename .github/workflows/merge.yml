@@ -149,6 +149,10 @@ jobs:
       # the same release at once, but a DEV deploy must not wait on TEST or PROD.
       group: deploy-DEV
       cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:
@@ -203,6 +207,10 @@ jobs:
       # only other TEST deploys, never DEV, PROD or the merge pipeline.
       group: deploy-TEST
       cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:
@@ -270,6 +278,10 @@ jobs:
     concurrency:
       group: deploy-PROD
       cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:
