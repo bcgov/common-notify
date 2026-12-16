@@ -5,7 +5,7 @@ import { Link, useLocation } from '@tanstack/react-router'
 import '@/scss/components/sidebar.scss'
 import { useAppSelector } from '@/redux/hooks'
 import UserService from '@/service/user-service'
-import { useCstarRoles } from '@/hooks/useCstarRoles'
+import { useCstarRoles, ROLE_PRIORITY } from '@/hooks/useCstarRoles'
 import { useDashboardAccess } from '@/hooks/useDashboardAccess'
 import { useBulkNotificationsAccess } from '@/hooks/useBulkNotificationsAccess'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
@@ -116,7 +116,9 @@ const Sidebar: FC = () => {
   // Get user from Redux store (populated from JWT token)
   const user = useAppSelector((state) => state.auth.user)
   const selectedTenant = useAppSelector((state) => state.tenant.selectedTenant)
-  const { primaryRole, hasTenantRole } = useCstarRoles()
+  const { roles, hasTenantRole } = useCstarRoles()
+  // Every Notify role the user holds, highest privilege first
+  const displayRoles = ROLE_PRIORITY.filter((role) => roles.includes(role))
   const isAdmin = UserService.hasRole(SsoRole.NOTIFY_ADMIN)
   // Same check the /bulk-notifications route makes, so a hidden link and a typed URL agree.
   const { canAccess: canBulkNotify } = useBulkNotificationsAccess()
@@ -256,29 +258,33 @@ const Sidebar: FC = () => {
                 </span>
                 <span className="sidebar__label">{user.displayName}</span>
               </div>
-              {primaryRole && !collapsed && (
+              {displayRoles.length > 0 && !collapsed && (
                 <div
                   className="sidebar__role"
-                  aria-label={`User role ${CSTAR_ROLE_DISPLAY[primaryRole].label}`}
+                  aria-label={`User ${displayRoles.length > 1 ? 'roles' : 'role'} ${displayRoles
+                    .map((role) => CSTAR_ROLE_DISPLAY[role].label)
+                    .join(', ')}`}
                 >
-                  <span className="sidebar__role-heading">Role</span>
-                  <span className="sidebar__role-value">
-                    <span className="sidebar__label">{CSTAR_ROLE_DISPLAY[primaryRole].label}</span>
-                    <TooltipTrigger>
-                      <Button
-                        aria-label={`About the ${CSTAR_ROLE_DISPLAY[primaryRole].label} role`}
-                        isIconButton
-                        size="xsmall"
-                        type="button"
-                        variant="tertiary"
-                      >
-                        <SvgInfoIcon />
-                      </Button>
-                      <Tooltip placement="right">
-                        {CSTAR_ROLE_DISPLAY[primaryRole].description}
-                      </Tooltip>
-                    </TooltipTrigger>
+                  <span className="sidebar__role-heading">
+                    {displayRoles.length > 1 ? 'Roles' : 'Role'}
                   </span>
+                  {displayRoles.map((role) => (
+                    <span key={role} className="sidebar__role-value">
+                      <span className="sidebar__label">{CSTAR_ROLE_DISPLAY[role].label}</span>
+                      <TooltipTrigger>
+                        <Button
+                          aria-label={`About the ${CSTAR_ROLE_DISPLAY[role].label} role`}
+                          isIconButton
+                          size="xsmall"
+                          type="button"
+                          variant="tertiary"
+                        >
+                          <SvgInfoIcon />
+                        </Button>
+                        <Tooltip placement="right">{CSTAR_ROLE_DISPLAY[role].description}</Tooltip>
+                      </TooltipTrigger>
+                    </span>
+                  ))}
                 </div>
               )}
             </>
