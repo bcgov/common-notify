@@ -22,7 +22,8 @@ import { Select } from '@bcgov/design-system-react-components'
  * 4. App re-renders with new tenant context
  * 5. User's roles for that tenant are fetched
  *
- * If user has only 1 tenant, switcher is hidden (no need to switch).
+ * Shown whenever the user has at least one tenant, so the current tenant is always visible
+ * in the header, even when there is nothing to switch to.
  */
 
 interface Props {
@@ -48,8 +49,8 @@ const TenantSwitcher: FC<Props> = ({ className = '' }) => {
     [tenants],
   )
 
-  // Hide if only one tenant (no need to switch)
-  if (tenants.length <= 1) {
+  // Hide only when there is no tenant to show (e.g. a Notify admin with no tenant)
+  if (tenants.length === 0) {
     return null
   }
 

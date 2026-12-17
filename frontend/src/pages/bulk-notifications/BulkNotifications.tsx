@@ -20,6 +20,7 @@ import { showErrorToast, showSuccessToast } from '@/redux/utils/toastUtils'
 import PageHeading from '@/components/PageHeading'
 import FileUpload from '@/components/FileUpload'
 import { useCstarRoles } from '@/hooks/useCstarRoles'
+import { CstarRole, CSTAR_ROLE_DISPLAY } from '@/enum/cstar-role.enum'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
 import { useCsvUpload } from '@/hooks/useCsvUpload'
 import {
@@ -231,8 +232,9 @@ const BulkNotifications: FC = () => {
 
       {!canSend && (
         <p className="bulk-notifications__notice">
-          Sending a batch needs the Template Editor or Tenant Administrator role. You can still
-          download a sample CSV for a template.
+          Sending a batch needs the {CSTAR_ROLE_DISPLAY[CstarRole.NOTIFY_TEMPLATE_EDITOR].label} or{' '}
+          {CSTAR_ROLE_DISPLAY[CstarRole.NOTIFY_OPERATIONS_ADMIN].label} role. You can still download
+          a sample CSV for a template.
         </p>
       )}
 
