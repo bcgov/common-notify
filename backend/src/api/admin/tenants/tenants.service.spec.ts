@@ -16,6 +16,8 @@ describe('TenantsService', () => {
     id: 'uuid-1',
     externalId: 'ext-123',
     name: 'test-tenant',
+    ministryName: null,
+    description: null,
     slug: 'test-tenant',
     status: 'active',
     statusCode: {
@@ -472,6 +474,59 @@ describe('TenantsService', () => {
       expect(seedTenantLimitDefaults).toHaveBeenCalledWith(txManager, mockTenant.id)
     })
 
+    it.each([
+      { ministryName: 'Environment', description: 'Park notifications' },
+      { ministryName: null, description: null },
+    ])('persists CSTAR metadata on insert: %j', async (metadata) => {
+      mockRepository.findOne.mockResolvedValue(null)
+      mockRepository.create.mockReturnValue(mockTenant)
+      mockRepository.save.mockResolvedValue(mockTenant)
+
+      await service.upsertFromCstar({ id: 'ext-123', name: 'test-tenant', ...metadata })
+
+      expect(mockRepository.create).toHaveBeenCalledWith(expect.objectContaining(metadata))
+    })
+
+    it.each([
+      { ministryName: 'Environment', description: 'Park notifications' },
+      { ministryName: null, description: null },
+    ])('replaces existing CSTAR metadata on update: %j', async (metadata) => {
+      mockRepository.findOne.mockResolvedValueOnce({
+        ...mockTenant,
+        ministryName: 'Old ministry',
+        description: 'Old description',
+      })
+      mockRepository.update.mockResolvedValueOnce({ affected: 1 })
+
+      const result = await service.upsertFromCstar({
+        id: 'ext-123',
+        name: 'test-tenant',
+        ...metadata,
+      })
+
+      expect(mockRepository.update).toHaveBeenCalledWith(
+        'uuid-1',
+        expect.objectContaining(metadata),
+      )
+      expect(result).toMatchObject(metadata)
+    })
+
+    it('preserves CSTAR metadata when retrying a conflicting slug', async () => {
+      mockRepository.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ ...mockTenant, externalId: 'another-tenant' })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+      mockRepository.create.mockReturnValue(mockTenant)
+      mockRepository.save.mockResolvedValue(mockTenant)
+      const metadata = { ministryName: 'Environment', description: 'Park notifications' }
+
+      await service.upsertFromCstar({ id: 'ext-123', name: 'test-tenant', ...metadata })
+
+      expect(mockRepository.create).toHaveBeenCalledWith(expect.objectContaining(metadata))
+    })
+
     it("updates only CSTAR's fields on sync, so it can't undo a disable", async () => {
       mockRepository.findOne.mockResolvedValueOnce({ ...mockTenant, status: 'disabled' })
       mockRepository.update.mockResolvedValueOnce({ affected: 1 })
@@ -480,6 +535,8 @@ describe('TenantsService', () => {
 
       expect(mockRepository.update).toHaveBeenCalledWith('uuid-1', {
         name: 'Renamed',
+        ministryName: null,
+        description: null,
         slug: 'test-tenant',
         updatedAt: expect.any(Date),
       })
