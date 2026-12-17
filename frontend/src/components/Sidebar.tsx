@@ -7,7 +7,7 @@ import { useAppSelector } from '@/redux/hooks'
 import UserService from '@/service/user-service'
 import { useCstarRoles } from '@/hooks/useCstarRoles'
 import { useDashboardAccess } from '@/hooks/useDashboardAccess'
-import { useTenantFeatureAccess } from '@/hooks/useTenantFeatureAccess'
+import { useMcpConsoleAccess } from '@/hooks/useMcpConsoleAccess'
 import { useBulkNotificationsAccess } from '@/hooks/useBulkNotificationsAccess'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
 import { SsoRole } from '@/enum/sso-role.enum'
@@ -125,7 +125,7 @@ const Sidebar: FC = () => {
   const { canAccess: canDashboard } = useDashboardAccess()
   // Events are behind a feature flag; hide the nav item until it is enabled for the tenant
   const eventsEnabled = useFeatureFlag('events', selectedTenant?.id)
-  const { canAccess: mcpEnabled } = useTenantFeatureAccess('mcp_api')
+  const { canAccess: mcpEnabled } = useMcpConsoleAccess()
 
   const handleLogout = () => {
     UserService.doLogout()

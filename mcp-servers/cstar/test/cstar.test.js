@@ -211,8 +211,20 @@ test('HTTP MCP contract enforces credentials, tenant context and strict tool fie
   )
   const url = new URL(`http://127.0.0.1:${listener.address().port}/mcp`)
   assert.equal((await fetch(url, { method: 'POST' })).status, 401)
+  const discovery = new Client({ name: 'console-discovery', version: '1' })
+  t.after(() => discovery.close())
+  await discovery.connect(new StreamableHTTPClientTransport(url, {
+    requestInit: { headers: { Authorization: `Bearer ${key}` } },
+  }))
+  assert.deepEqual((await discovery.listTools()).tools.map((tool) => tool.name).sort(), ['get_recipients', 'list_groups'])
+  await assert.rejects(discovery.callTool({ name: 'list_groups', arguments: {} }))
+  assert.deepEqual(received, [])
   assert.equal(
-    (await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}` } })).status,
+    (await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_groups', arguments: {} } }),
+    })).status,
     400,
   )
   const transport = new StreamableHTTPClientTransport(url, {

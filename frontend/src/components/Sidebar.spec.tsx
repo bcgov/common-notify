@@ -10,6 +10,10 @@ import tenantReducer from '@/redux/slices/tenant.slice'
 import featureFlagsReducer from '@/redux/slices/featureFlags.slice'
 import UserService from '@/service/user-service'
 import Sidebar from './Sidebar'
+import { useMcpConsoleAccess } from '@/hooks/useMcpConsoleAccess'
+vi.mock('@/hooks/useMcpConsoleAccess', () => ({
+  useMcpConsoleAccess: vi.fn(() => ({ isResolved: true, canAccess: true })),
+}))
 
 const location = vi.hoisted(() => ({ pathname: '/' }))
 
@@ -108,6 +112,7 @@ function renderSidebar(
 describe('Sidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(useMcpConsoleAccess).mockReturnValue({ isResolved: true, canAccess: true })
     vi.mocked(UserService.hasRole).mockReturnValue(false)
     location.pathname = '/'
   })
@@ -245,7 +250,7 @@ describe('Sidebar', () => {
 
     it('groups the admin pages under Monitor and Manage', async () => {
       const user = userEvent.setup()
-      renderSidebar(mockUser, ['NOTIFY_VIEWER'], { mcp_api: true })
+      renderSidebar(mockUser, ['NOTIFY_VIEWER'])
       await user.click(screen.getByRole('button', { name: 'Admin' }))
 
       const linksIn = (group: string) =>
@@ -268,8 +273,9 @@ describe('Sidebar', () => {
       expect(screen.queryByRole('list', { name: 'Report' })).not.toBeInTheDocument()
     })
 
-    it('hides MCP administration when its feature flag is off', async () => {
-      renderSidebar(mockUser, ['NOTIFY_VIEWER'], { mcp_api: false })
+    it('hides MCP administration when the console is disabled', async () => {
+      vi.mocked(useMcpConsoleAccess).mockReturnValue({ isResolved: true, canAccess: false })
+      renderSidebar(mockUser, ['NOTIFY_VIEWER'])
       await userEvent.click(screen.getByRole('button', { name: 'Admin' }))
       expect(screen.queryByRole('link', { name: 'MCP Servers' })).not.toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Feature Flags' })).toBeInTheDocument()

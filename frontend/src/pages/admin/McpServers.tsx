@@ -4,37 +4,28 @@ import PageHeading from '@/components/PageHeading'
 import NotAuthorized from '@/components/NotAuthorized'
 import UserService from '@/service/user-service'
 import { SsoRole } from '@/enum/sso-role.enum'
-import { listMcpServers, saveMcpServer } from '@/api/mcpRegistry.api'
-import type { McpServer } from '@/api/mcpRegistry.api'
+import {
+  listMcpServers,
+  saveMcpServer,
+  removeMcpServer,
+  setMcpToolState,
+} from '@/api/mcpConsole.api'
+import type { McpServer, SaveMcpServer } from '@/api/mcpConsole.api'
 import { showSuccessToast } from '@/redux/utils/toastUtils'
 import '@/scss/pages/mcp-servers.scss'
 
-type EditableServer = Omit<McpServer, 'tools'> & {
-  tools: Array<McpServer['tools'][number] & { id: string }>
-}
-
-const blank: EditableServer = {
-  name: '',
-  url: '',
-  protocol: 'streamable-http',
-  credentialEnv: '',
-  enabled: true,
-  tools: [],
-}
 function message(error: unknown): string {
   const body = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data
     ?.message
   if (Array.isArray(body)) return body.join('; ')
-  if (body) return body
-  return error instanceof Error ? error.message : 'Request failed'
+  return body || (error instanceof Error ? error.message : 'Request failed')
 }
 
 export default function McpServers() {
   const isAdmin = UserService.hasRole(SsoRole.NOTIFY_ADMIN)
   const [servers, setServers] = useState<McpServer[]>([])
-  const [editing, setEditing] = useState<EditableServer | null>(null)
-  const [isNew, setIsNew] = useState(false)
-  const [parameterInputs, setParameterInputs] = useState<string[]>([])
+  const [editing, setEditing] = useState<SaveMcpServer | null>(null)
+  const [originalUrl, setOriginalUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -53,26 +44,14 @@ export default function McpServers() {
   }, [isAdmin])
   if (!isAdmin) return <NotAuthorized />
 
-  async function save() {
-    if (!editing) return
+  async function change(operation: () => Promise<unknown>, success: string) {
     setBusy(true)
     setError('')
     try {
-      await saveMcpServer({
-        ...editing,
-        enabled: true,
-        tools: editing.tools.map((tool, index) => ({
-          name: tool.name,
-          enabled: tool.enabled,
-          permittedParameters: (parameterInputs[index] ?? '')
-            .split(',')
-            .map((name) => name.trim())
-            .filter(Boolean),
-        })),
-      })
-      setServers(await listMcpServers())
+      await operation()
       setEditing(null)
-      showSuccessToast('MCP server saved')
+      setServers(await listMcpServers())
+      showSuccessToast(success)
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -84,11 +63,6 @@ export default function McpServers() {
     <div className="page mcp-servers">
       <PageHeading title="MCP Servers" />
       <p>Manage the servers Notify uses to look up recipients. Changes apply to all tenants.</p>
-      <p>Enable or disable the MCP feature in Feature Flags.</p>
-      <p>
-        Login, tenant selection and event permissions continue to use CSTAR. This registry controls
-        group and email lookups.
-      </p>
       {error && (
         <div role="alert" className="mcp-servers__error">
           {error}
@@ -98,9 +72,8 @@ export default function McpServers() {
         variant="primary"
         isDisabled={busy}
         onPress={() => {
-          setEditing({ ...blank, tools: [] })
-          setParameterInputs([])
-          setIsNew(true)
+          setEditing({ name: '', url: '', key: '' })
+          setOriginalUrl('')
           setError('')
         }}
       >
@@ -118,32 +91,53 @@ export default function McpServers() {
         </thead>
         <tbody>
           {servers.map((server) => (
-            <tr key={server.name}>
+            <tr key={server.id}>
               <th scope="row">{server.name}</th>
               <td>{server.url}</td>
               <td>
-                {server.tools
-                  .filter((tool) => tool.enabled)
-                  .map((tool) => tool.name)
-                  .join(', ') || 'No enabled tools'}
+                {server.tools.length
+                  ? server.tools.map((tool) => (
+                      <div key={tool.id}>
+                        <strong>{tool.name}</strong>
+                        <p>{tool.description}</p>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={tool.enabled}
+                            disabled={busy}
+                            onChange={(event) => {
+                              void change(
+                                () => setMcpToolState(server.id, tool.id, event.target.checked),
+                                'Tool updated',
+                              )
+                            }}
+                          />{' '}
+                          Enable {tool.name}
+                        </label>
+                      </div>
+                    ))
+                  : 'No discovered tools'}
               </td>
               <td>
                 <Button
                   isDisabled={busy}
                   aria-label={`Edit ${server.name}`}
                   onPress={() => {
-                    setEditing({
-                      ...structuredClone(server),
-                      tools: server.tools.map((tool) => ({ ...tool, id: crypto.randomUUID() })),
-                    })
-                    setParameterInputs(
-                      server.tools.map((tool) => tool.permittedParameters.join(', ')),
-                    )
-                    setIsNew(false)
+                    setEditing({ id: server.id, name: server.name, url: server.url, key: '' })
+                    setOriginalUrl(server.url)
                     setError('')
                   }}
                 >
                   Edit
+                </Button>
+                <Button
+                  isDisabled={busy}
+                  aria-label={`Remove ${server.name}`}
+                  onPress={() => {
+                    void change(() => removeMcpServer(server.id), 'MCP server removed')
+                  }}
+                >
+                  Remove
                 </Button>
               </td>
             </tr>
@@ -155,15 +149,22 @@ export default function McpServers() {
           className="mcp-servers__form"
           onSubmit={(event) => {
             event.preventDefault()
-            void save()
+            if (editing.id && editing.url !== originalUrl && !editing.key?.trim()) {
+              setError('Changing the server URL requires a new key')
+              return
+            }
+            void change(
+              () => saveMcpServer({ ...editing, key: editing.key || undefined }),
+              'MCP server saved',
+            )
           }}
         >
-          <h2>{isNew ? 'Add MCP server' : `Edit ${editing.name}`}</h2>
+          <h2>{editing.id ? `Edit ${editing.name}` : 'Add MCP server'}</h2>
           <TextField
             label="Server name"
             value={editing.name}
             isRequired
-            isDisabled={!isNew || busy}
+            isDisabled={busy}
             onChange={(name) => setEditing({ ...editing, name })}
           />
           <TextField
@@ -173,90 +174,18 @@ export default function McpServers() {
             isDisabled={busy}
             onChange={(url) => setEditing({ ...editing, url })}
           />
-          <p>
-            Transport: Streamable HTTP. External destinations require HTTPS and an approved
-            hostname.
-          </p>
           <TextField
-            label="Credential environment variable"
-            value={editing.credentialEnv}
-            isRequired
+            label="Server key"
+            type="password"
+            value={editing.key ?? ''}
+            isRequired={Boolean(editing.id && editing.url !== originalUrl)}
             isDisabled={busy}
-            onChange={(credentialEnv) => setEditing({ ...editing, credentialEnv })}
+            onChange={(key) => setEditing({ ...editing, key })}
           />
-          <p>
-            Enter a reference such as CSTAR_MCP_API_KEY. Secret values are managed outside this
-            screen.
-          </p>
-          <h3>Permitted tools</h3>
-          {editing.tools.map((tool, index) => (
-            <fieldset key={tool.id}>
-              <legend>Tool {index + 1}</legend>
-              <TextField
-                label="Tool name"
-                value={tool.name}
-                isRequired
-                isDisabled={busy}
-                onChange={(name) =>
-                  setEditing({
-                    ...editing,
-                    tools: editing.tools.map((item, i) => (i === index ? { ...item, name } : item)),
-                  })
-                }
-              />
-              <TextField
-                label="Permitted parameters (comma separated)"
-                value={parameterInputs[index] ?? ''}
-                isDisabled={busy}
-                onChange={(value) =>
-                  setParameterInputs(parameterInputs.map((item, i) => (i === index ? value : item)))
-                }
-              />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={tool.enabled}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setEditing({
-                      ...editing,
-                      tools: editing.tools.map((item, i) =>
-                        i === index ? { ...item, enabled: event.target.checked } : item,
-                      ),
-                    })
-                  }
-                />{' '}
-                Tool enabled
-              </label>
-              <Button
-                isDisabled={busy}
-                onPress={() => {
-                  setEditing({ ...editing, tools: editing.tools.filter((_, i) => i !== index) })
-                  setParameterInputs(parameterInputs.filter((_, i) => i !== index))
-                }}
-              >
-                Remove tool
-              </Button>
-            </fieldset>
-          ))}
+          <p>Keys are write-only. Enter a new key whenever the server URL changes.</p>
           <div className="mcp-servers__actions">
-            <Button
-              isDisabled={busy}
-              onPress={() => {
-                setEditing({
-                  ...editing,
-                  tools: [
-                    ...editing.tools,
-                    { id: crypto.randomUUID(), name: '', enabled: true, permittedParameters: [] },
-                  ],
-                })
-                setParameterInputs([...parameterInputs, ''])
-              }}
-            >
-              Add tool
-            </Button>
             <Button variant="primary" type="submit" isDisabled={busy}>
-              {busy ? 'Saving…' : 'Save server'}
+              Save server
             </Button>
             <Button isDisabled={busy} onPress={() => setEditing(null)}>
               Cancel

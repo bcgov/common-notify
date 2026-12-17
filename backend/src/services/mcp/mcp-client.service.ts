@@ -4,57 +4,99 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common'
-import { DataSource } from 'typeorm'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { isIP } from 'node:net'
+import { readFile } from 'node:fs/promises'
 
-export function validateMcpRegistryPolicy(server: { url: string; credential_env: string }): URL {
-  if (
-    typeof server.credential_env !== 'string' ||
-    !/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*_MCP_API_KEY$/.test(server.credential_env)
-  ) {
-    throw new ForbiddenException('MCP credential is not permitted')
-  }
-  let destination: URL
-  try {
-    destination = new URL(server.url)
-  } catch {
-    throw new ForbiddenException('MCP destination is not permitted')
-  }
-  const hostname = destination.hostname.toLowerCase()
-  const allowedHosts = (process.env.MCP_ALLOWED_HOSTS ?? '')
-    .split(',')
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean)
-  const internalHost =
-    !hostname.includes('.') || hostname.endsWith('.svc') || hostname.endsWith('.svc.cluster.local')
-  if (
-    !hostname ||
-    isIP(hostname.replace(/^\[|\]$/g, '')) !== 0 ||
-    (hostname === 'localhost' && process.env.NODE_ENV === 'production') ||
-    !(
-      (internalHost && ['http:', 'https:'].includes(destination.protocol)) ||
-      (allowedHosts.includes(hostname) && destination.protocol === 'https:')
-    )
-  ) {
-    throw new ForbiddenException('MCP destination is not permitted')
-  }
-  return destination
+export interface ConsoleTool {
+  id: string
+  name: string
+  description?: string
+  enabled: boolean
 }
 
 @Injectable()
 export class McpClientService {
-  constructor(private readonly database: DataSource) {}
+  get enabled(): boolean {
+    return Boolean(process.env.MCP_CONSOLE_URL?.trim())
+  }
+
+  adminRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+    return this.request<T>(path, method, body, undefined, 'admin')
+  }
+
+  async request<T>(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    tenantId?: string,
+    scope: 'runtime' | 'admin' = 'runtime',
+  ): Promise<T> {
+    if (!this.enabled) throw new ServiceUnavailableException('MCP console is not enabled')
+    // Mounted secrets rotate independently of the backend process.
+    const token = async () => {
+      try {
+        const value = (
+          await readFile(
+            (scope === 'admin'
+              ? process.env.MCP_CONSOLE_ADMIN_TOKEN_FILE
+              : process.env.MCP_CONSOLE_RUNTIME_TOKEN_FILE) ||
+              process.env.MCP_CONSOLE_TOKEN_FILE ||
+              '/run/secrets/mcp-console/token',
+            'utf8',
+          )
+        ).trim()
+        if (value) return value
+      } catch {
+        // Do not expose paths or credentials in API errors.
+      }
+      throw new ServiceUnavailableException(
+        'MCP console is not configured yet: token is unavailable',
+      )
+    }
+    const deadline = AbortSignal.timeout(35000)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const credential = await token()
+      let response: Response
+      try {
+        response = await fetch(`${process.env.MCP_CONSOLE_URL!.replace(/\/$/, '')}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${credential}`,
+            'Content-Type': 'application/json',
+            ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: deadline,
+          redirect: 'error',
+        })
+      } catch {
+        throw new BadGatewayException('MCP console request failed')
+      }
+      if (response.status === 401 && attempt === 0) {
+        await response.body?.cancel()
+        continue
+      }
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new BadGatewayException('MCP console request failed')
+      }
+      if (response.status === 204) return undefined as T
+      try {
+        return (await response.json()) as T
+      } catch {
+        throw new BadGatewayException('Invalid MCP console response')
+      }
+    }
+    throw new BadGatewayException('MCP console authentication failed')
+  }
 
   async areToolsEnabled(serverName: string, tools: string[]): Promise<boolean> {
-    const rows = await this.database.query(
-      `SELECT t.name FROM notify.mcp_server s JOIN notify.mcp_tool t ON t.server_name = s.name
-       WHERE s.name = $1 AND s.enabled AND t.enabled AND s.protocol = 'streamable-http'
-       AND t.name = ANY($2::text[])`,
-      [serverName, tools],
+    if (!this.enabled) return false
+    const published = await this.request<ConsoleTool[]>('/tools?include_inactive=true')
+    return tools.every((tool) =>
+      published.some(
+        (item) => item.name === `${serverName}-${tool.replaceAll('_', '-')}` && item.enabled,
+      ),
     )
-    return tools.every((tool) => rows.some((row: { name: string }) => row.name === tool))
   }
 
   async call(
@@ -63,68 +105,35 @@ export class McpClientService {
     tenantId: string,
     parameters: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const [server] = await this.database.query(
-      `SELECT s.url, s.protocol, s.credential_env, t.permitted_parameters
-       FROM notify.mcp_server s JOIN notify.mcp_tool t ON t.server_name = s.name
-       WHERE s.name = $1 AND t.name = $2 AND s.enabled AND t.enabled`,
-      [serverName, tool],
-    )
-    if (server?.protocol !== 'streamable-http')
-      throw new ServiceUnavailableException(`MCP tool ${serverName}/${tool} is not enabled`)
     if (!tenantId || !/^[A-Za-z0-9_-]{1,128}$/.test(tenantId))
       throw new ForbiddenException('Invalid tenant context')
-    if (
-      !Array.isArray(server.permitted_parameters) ||
-      Object.keys(parameters).some((key) => !server.permitted_parameters.includes(key))
-    ) {
-      throw new ForbiddenException('MCP parameter is not permitted')
-    }
-    validateMcpRegistryPolicy(server)
-    // The seeded local destination follows the release's service name in OpenShift.
-    // Explicit operator-managed registry destinations remain authoritative.
-    const url =
-      serverName === 'cstar' && server.url === 'http://cstar-mcp:3101/mcp' // NOSONAR: matches seeded in-cluster value, not a request
-        ? process.env.CSTAR_MCP_URL || server.url
-        : server.url
-    const destination = validateMcpRegistryPolicy({ ...server, url })
-    const credential = process.env[server.credential_env]
-    if (!credential) throw new BadGatewayException('MCP credentials are not configured')
-    const client = new Client({ name: 'notify', version: '1.0.0' })
-    // Allow the adapter's 30-second operation budget plus protocol overhead.
-    const timeout = 35000
-    const deadline = AbortSignal.timeout(timeout)
-    const transport = new StreamableHTTPClientTransport(destination, {
-      requestInit: {
-        headers: { Authorization: `Bearer ${credential}`, 'x-tenant-id': tenantId },
-        signal: deadline,
-        redirect: 'error',
-      },
-    })
-    try {
-      await client.connect(transport)
-      const response = await client.callTool({ name: tool, arguments: parameters }, undefined, {
-        timeout,
-        signal: deadline,
-      })
-      if (response.isError) throw new Error('MCP tool failed')
-      if (
-        response.structuredContent &&
-        typeof response.structuredContent === 'object' &&
-        !Array.isArray(response.structuredContent)
-      ) {
-        return response.structuredContent as Record<string, unknown>
+    const response = await this.request<{
+      error?: unknown
+      result?: {
+        isError?: boolean
+        structuredContent?: Record<string, unknown>
+        content?: Array<{ type: string; text?: string }>
       }
-      const content = response.content as Array<{ type: string; text?: string }>
-      const text = content?.find((item) => item.type === 'text')?.text
-      if (!text) throw new Error('Missing MCP result')
-      const parsed: unknown = JSON.parse(text)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-        throw new Error('Invalid MCP result')
-      return parsed as Record<string, unknown>
+    }>(
+      '/rpc',
+      'POST',
+      {
+        jsonrpc: '2.0',
+        id: crypto.randomUUID(),
+        method: 'tools/call',
+        params: { name: `${serverName}-${tool.replaceAll('_', '-')}`, arguments: parameters },
+      },
+      tenantId,
+    )
+    try {
+      if (response.error || !response.result || response.result.isError) throw new Error()
+      const result =
+        response.result.structuredContent ??
+        JSON.parse(response.result.content?.find((item) => item.type === 'text')?.text ?? '')
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error()
+      return result as Record<string, unknown>
     } catch {
       throw new BadGatewayException('MCP lookup failed')
-    } finally {
-      await Promise.allSettled([client.close(), transport.close()])
     }
   }
 }

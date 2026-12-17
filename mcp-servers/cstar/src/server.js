@@ -16,15 +16,18 @@ export function createApp(config = process.env, cstar = new CstarClient(config))
     const expected = Buffer.from(`Bearer ${config.MCP_API_KEY}`)
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
       return res.sendStatus(401)
-    try {
-      req.cstarTenantId = validateIdentifier(req.get('x-tenant-id'))
-    } catch {
-      return res.sendStatus(400)
-    }
     next()
   })
   app.use(express.json({ limit: '1mb' }))
   app.post('/mcp', async (req, res) => {
+    const messages = Array.isArray(req.body) ? req.body : [req.body]
+    if (messages.some((message) => message?.method === 'tools/call')) {
+      try {
+        req.cstarTenantId = validateIdentifier(req.get('x-tenant-id'))
+      } catch {
+        return res.sendStatus(400)
+      }
+    }
     const server = new McpServer({ name: 'notify-cstar', version: '0.1.0' })
     const result = async (operation) => {
       try {

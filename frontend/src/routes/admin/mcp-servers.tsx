@@ -3,7 +3,7 @@ import UserService from '@/service/user-service'
 import { SsoRole } from '@/enum/sso-role.enum'
 import McpServers from '@/pages/admin/McpServers'
 import FeatureAccessGate from '@/components/FeatureAccessGate'
-import { useTenantFeatureAccess } from '@/hooks/useTenantFeatureAccess'
+import { useMcpConsoleAccess } from '@/hooks/useMcpConsoleAccess'
 
 export const Route = createFileRoute('/admin/mcp-servers')({
   beforeLoad: () => {
@@ -11,9 +11,8 @@ export const Route = createFileRoute('/admin/mcp-servers')({
   },
   component: McpServersPage,
 })
-
 function McpServersPage() {
-  const access = useTenantFeatureAccess('mcp_api')
+  const access = useMcpConsoleAccess()
   return (
     <FeatureAccessGate {...access}>
       <McpServers />
