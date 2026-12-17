@@ -5,7 +5,7 @@ import { Link, useLocation } from '@tanstack/react-router'
 import '@/scss/components/sidebar.scss'
 import { useAppSelector } from '@/redux/hooks'
 import UserService from '@/service/user-service'
-import { useCstarRoles } from '@/hooks/useCstarRoles'
+import { useCstarRoles, ROLE_PRIORITY } from '@/hooks/useCstarRoles'
 import { useDashboardAccess } from '@/hooks/useDashboardAccess'
 import { useBulkNotificationsAccess } from '@/hooks/useBulkNotificationsAccess'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
@@ -26,6 +26,7 @@ import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined'
 // import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined'
 import ExpandMoreOutlinedIcon from '@mui/icons-material/ExpandMoreOutlined'
 import { CSTAR_ROLE_DISPLAY } from '@/enum/cstar-role.enum'
+import type { CstarRole } from '@/enum/cstar-role.enum'
 import { Button, Tooltip, SvgInfoIcon } from '@bcgov/design-system-react-components'
 import TooltipTrigger from '@/components/TooltipTrigger'
 import SidebarNavGroup from '@/components/SidebarNavGroup'
@@ -100,6 +101,40 @@ const adminItems = {
   groups: readonly SidebarNavGroupProps[]
 }
 
+/** Every Notify role the user holds, one per line, highest privilege first. */
+const SidebarRoles: FC<{ roles: CstarRole[] }> = ({ roles }) => {
+  const displayRoles = ROLE_PRIORITY.filter((role) => roles.includes(role))
+  if (displayRoles.length === 0) {
+    return null
+  }
+
+  const plural = displayRoles.length > 1
+  const labels = displayRoles.map((role) => CSTAR_ROLE_DISPLAY[role].label).join(', ')
+
+  return (
+    <div className="sidebar__role" aria-label={`User ${plural ? 'roles' : 'role'} ${labels}`}>
+      <span className="sidebar__role-heading">{plural ? 'Roles' : 'Role'}</span>
+      {displayRoles.map((role) => (
+        <span key={role} className="sidebar__role-value">
+          <span className="sidebar__label">{CSTAR_ROLE_DISPLAY[role].label}</span>
+          <TooltipTrigger>
+            <Button
+              aria-label={`About the ${CSTAR_ROLE_DISPLAY[role].label} role`}
+              isIconButton
+              size="xsmall"
+              type="button"
+              variant="tertiary"
+            >
+              <SvgInfoIcon />
+            </Button>
+            <Tooltip placement="right">{CSTAR_ROLE_DISPLAY[role].description}</Tooltip>
+          </TooltipTrigger>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 const Sidebar: FC = () => {
   const [collapsed, setCollapsed] = useState(false)
   const adminMenuId = useId()
@@ -117,7 +152,7 @@ const Sidebar: FC = () => {
   // Get user from Redux store (populated from JWT token)
   const user = useAppSelector((state) => state.auth.user)
   const selectedTenant = useAppSelector((state) => state.tenant.selectedTenant)
-  const { primaryRole, hasTenantRole } = useCstarRoles()
+  const { roles, hasTenantRole } = useCstarRoles()
   const isAdmin = UserService.hasRole(SsoRole.NOTIFY_ADMIN)
   // Same check the /bulk-notifications route makes, so a hidden link and a typed URL agree.
   const { canAccess: canBulkNotify } = useBulkNotificationsAccess()
@@ -257,31 +292,7 @@ const Sidebar: FC = () => {
                 </span>
                 <span className="sidebar__label">{user.displayName}</span>
               </div>
-              {primaryRole && !collapsed && (
-                <div
-                  className="sidebar__role"
-                  aria-label={`User role ${CSTAR_ROLE_DISPLAY[primaryRole].label}`}
-                >
-                  <span className="sidebar__role-heading">Role</span>
-                  <span className="sidebar__role-value">
-                    <span className="sidebar__label">{CSTAR_ROLE_DISPLAY[primaryRole].label}</span>
-                    <TooltipTrigger>
-                      <Button
-                        aria-label={`About the ${CSTAR_ROLE_DISPLAY[primaryRole].label} role`}
-                        isIconButton
-                        size="xsmall"
-                        type="button"
-                        variant="tertiary"
-                      >
-                        <SvgInfoIcon />
-                      </Button>
-                      <Tooltip placement="right">
-                        {CSTAR_ROLE_DISPLAY[primaryRole].description}
-                      </Tooltip>
-                    </TooltipTrigger>
-                  </span>
-                </div>
-              )}
+              {!collapsed && <SidebarRoles roles={roles} />}
             </>
           )}
 
