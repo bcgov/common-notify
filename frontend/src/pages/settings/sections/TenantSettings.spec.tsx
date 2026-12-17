@@ -72,7 +72,7 @@ function renderWithRoles(
       defaultSenderEmail: 'noreply',
       saving: false,
     },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
     tenant: { selectedTenant: { id: 'tenant-1' } },
   }
   return render(<TenantSettings />)

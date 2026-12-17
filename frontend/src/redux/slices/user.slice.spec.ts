@@ -4,7 +4,8 @@ import { fetchCstarRoles } from '../thunks/cstar.thunks'
 
 describe('user.slice - rolesTenantId', () => {
   const withUser = {
-    current: { id: 'u1', cstarRoles: ['NOTIFY_VIEWER'] } as any,
+    current: { id: 'u1' } as any,
+    cstarRoles: ['NOTIFY_VIEWER'],
     isLoading: false,
     rolesLoading: false,
     rolesTenantId: 'tenant-a',
@@ -17,6 +18,7 @@ describe('user.slice - rolesTenantId', () => {
 
     expect(state.rolesLoading).toBe(true)
     expect(state.rolesTenantId).toBeNull()
+    expect(state.cstarRoles).toBeNull()
   })
 
   it('records the tenant the loaded roles belong to', () => {
@@ -26,7 +28,17 @@ describe('user.slice - rolesTenantId', () => {
     )
 
     expect(state.rolesTenantId).toBe('tenant-b')
-    expect(state.current?.cstarRoles).toEqual(['NOTIFY_OPERATIONS_ADMIN'])
+    expect(state.cstarRoles).toEqual(['NOTIFY_OPERATIONS_ADMIN'])
+  })
+
+  it('stores roles that arrive before the user upsert has completed', () => {
+    const state = userReducer(
+      { ...withUser, current: null, cstarRoles: null },
+      fetchCstarRoles.fulfilled(['NOTIFY_VIEWER'], 'req', { tenantId: 'tenant-b' }),
+    )
+
+    expect(state.cstarRoles).toEqual(['NOTIFY_VIEWER'])
+    expect(state.rolesTenantId).toBe('tenant-b')
   })
 
   it('records the tenant on failure too, so the access check is not blocked forever', () => {

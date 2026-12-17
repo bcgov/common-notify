@@ -6,10 +6,15 @@ import type { UserResponse } from '@/interfaces/User'
 
 interface UserState {
   current: UserResponse | null
+  /**
+   * The user's CSTAR roles in `rolesTenantId`. Kept apart from `current` so roles can
+   * be stored whenever they arrive, whether or not the user upsert has completed.
+   */
+  cstarRoles: string[] | null
   isLoading: boolean
   rolesLoading: boolean
   /**
-   * Tenant the roles in `current.cstarRoles` (or `rolesError`) belong to, set only
+   * Tenant the roles in `cstarRoles` (or `rolesError`) belong to, set only
    * once the lookup settles. Authorization checks must gate on this rather than on
    * "a fetch was dispatched", otherwise they can run against another tenant's roles
    * — or against no roles at all — while the request is still in flight.
@@ -21,6 +26,7 @@ interface UserState {
 
 const initialState: UserState = {
   current: null,
+  cstarRoles: null,
   isLoading: false,
   rolesLoading: false,
   rolesTenantId: null,
@@ -58,13 +64,12 @@ export const userSlice = createSlice({
       // Fetch CSTAR roles
       .addCase(fetchCstarRoles.pending, (state) => {
         state.rolesLoading = true
+        state.cstarRoles = null
         state.rolesTenantId = null
         state.rolesError = null
       })
       .addCase(fetchCstarRoles.fulfilled, (state, action) => {
-        if (state.current) {
-          state.current.cstarRoles = action.payload
-        }
+        state.cstarRoles = action.payload
         state.rolesLoading = false
         state.rolesTenantId = action.meta.arg.tenantId
         state.rolesError = null

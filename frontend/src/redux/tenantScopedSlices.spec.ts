@@ -27,7 +27,6 @@ const TENANT_SCOPED = [
 const NOT_TENANT_SCOPED = [
   'auth',
   'user',
-  'users',
   'cstar',
   'loading',
   'toast',
