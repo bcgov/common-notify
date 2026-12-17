@@ -82,6 +82,7 @@ const adminItems = {
         { label: 'Overview', to: '/admin', exact: true },
         { label: 'System', to: '/admin/monitoring' },
         { label: 'Notifications', to: '/admin/notifications' },
+        { label: 'Tenant usage', to: '/admin/usage' },
       ],
     },
     {

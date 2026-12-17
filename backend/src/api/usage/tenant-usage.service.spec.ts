@@ -322,6 +322,18 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
   ): ParsedListQuery => ({ ...paging, sorts: [], filters })
   const smsOnly = [{ field: 'channel', operator: 'in' as const, value: ['SMS'] }]
 
+  it.each([
+    { ministryName: 'Environment', description: 'Park notifications' },
+    { ministryName: null, description: null },
+  ])('returns tenant metadata on every channel row: %j', async (metadata) => {
+    const { service } = setup({ tenants: [{ ...parks, ...metadata }] })
+
+    const { data } = await service.getAllTenantsUsage(parsed())
+
+    expect(data).toHaveLength(2)
+    for (const row of data) expect(row).toMatchObject({ tenantId: parks.id, ...metadata })
+  })
+
   it('lists every CSTAR tenant', async () => {
     const { service, tenantQb } = setup()
 
@@ -370,6 +382,8 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
     expect(data.find((row) => row.tenantId === 't-2' && row.channel === 'SMS')).toEqual({
       tenantId: 't-2',
       tenantName: 'Roads',
+      ministryName: null,
+      description: null,
       channel: 'SMS',
       sendingEnabled: false,
       disabledReason: 'Unpaid invoice',
@@ -495,6 +509,30 @@ describe('TenantUsageService.getAllTenantsUsage', () => {
       'ASC',
     ])
   })
+
+  it.each([
+    ['tenantName', 't.name', 'sort_name'],
+    ['ministryName', 't.ministry_name', 'sort_ministry'],
+    ['description', 't.description', 'sort_description'],
+  ])(
+    'sorts %s before pagination, case-insensitively with blanks last',
+    async (field, column, alias) => {
+      for (const direction of ['ASC', 'DESC'] as const) {
+        const { service, tenantQb } = setup()
+        await service.getAllTenantsUsage({ ...parsed(), sorts: [{ field, direction }] })
+        expect(tenantQb.log.filter(([prop]) => prop === 'addSelect')).toContainEqual([
+          'addSelect',
+          `LOWER(NULLIF(BTRIM(${column}), ''))`,
+          alias,
+        ])
+        expect(tenantQb.log.filter(([prop]) => prop === 'addOrderBy')).toEqual([
+          ['addOrderBy', alias, direction, 'NULLS LAST'],
+          ['addOrderBy', 't.name', 'ASC'],
+          ['addOrderBy', 't.id', 'ASC'],
+        ])
+      }
+    },
+  )
 
   it('returns no rows without querying limits when no tenant matches', async () => {
     const { service, limitQb } = setup({ tenants: [] })

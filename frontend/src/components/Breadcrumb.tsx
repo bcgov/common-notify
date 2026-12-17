@@ -3,7 +3,7 @@ import type { FC } from 'react'
 
 export type BreadcrumbItem = {
   label: string
-  to?: '/dashboard' | '/templates' | '/events' | '/' | '/admin/notifications'
+  to?: '/dashboard' | '/templates' | '/events' | '/' | '/admin/notifications' | '/admin'
 }
 
 export type BreadcrumbProps = {
