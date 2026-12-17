@@ -35,9 +35,11 @@ backend:
     maxReplicas: 5
   pdb:
     enabled: true
-    #-- 2 keeps redundancy through a node drain while staying well below
-    #-- minReplicas (5) so drains still complete
-    minAvailable: 2
+    #-- A percentage, not a count: these components are behind an HPA, so a fixed
+    #-- number cannot track the replica count. 50% always leaves a majority
+    #-- available and always permits floor(n/2) evictions, so drains still
+    #-- complete at any replica count above 1 (CCP-5828).
+    minAvailable: 50%
 
   #-- CCP-5831: ClamAV sits in the send path for notifications with
   #-- attachments, and failClosed below fails those sends once their ~8s of
@@ -61,8 +63,11 @@ frontend:
     maxReplicas: 5
   pdb:
     enabled: true
-    #-- must stay strictly below minReplicas or drains never complete
-    minAvailable: 1
+    #-- A percentage, not a count: these components are behind an HPA, so a fixed
+    #-- number cannot track the replica count. 50% always leaves a majority
+    #-- available and always permits floor(n/2) evictions, so drains still
+    #-- complete at any replica count above 1 (CCP-5828).
+    minAvailable: 50%
   #-- ships caddy's access log to Loki; was a `--set` flag in merge.yml before
   #-- the deploy shape moved into this file. Without it the frontend log alerts
   #-- have no data for this environment.
