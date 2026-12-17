@@ -36,6 +36,7 @@ import {
   RenderedEmailContent,
 } from './email-template-layout.service'
 import { TenantSettingsService } from '../tenant-settings/tenant-settings.service'
+import { TenantTutorialService } from '../tenant-tutorial/tenant-tutorial.service'
 import {
   ALLOW_EMPTY_PERSONALISATION_VALUES,
   analyseTemplatePersonalisation,
@@ -58,6 +59,7 @@ export class TemplatesService {
     private readonly emailTemplateLayoutService: EmailTemplateLayoutService,
     private readonly configService: ConfigService,
     private readonly tenantSettingsService: TenantSettingsService,
+    private readonly tenantTutorialService: TenantTutorialService,
   ) {}
 
   public applyEmailLayout(
@@ -227,6 +229,8 @@ export class TemplatesService {
       createdBy: userId,
       createdByName: userName,
     })
+
+    await this.tenantTutorialService.recordStep(tenantId, 'templateCreated', userId)
 
     return this.toResponseDto(template)
   }
@@ -403,9 +407,12 @@ export class TemplatesService {
       renderer: previewDto.engineCode as NotifyContent['renderer'],
     }
     const params = previewDto.params || {}
+    // Rendered as the stored template will be at send time, so nested values and lists reach the
+    // engine intact rather than flattened to JSON strings, as an inline API send would do.
+    const options = { keepParamShapes: true }
 
     if (previewDto.channelCode === NotificationChannel.EMAIL) {
-      const rendered = await this.inlineRenderingService.renderEmail(content, params)
+      const rendered = await this.inlineRenderingService.renderEmail(content, params, options)
       const bodyType = previewDto.engineCode === TemplateEngine.MJML ? 'html' : 'markdown'
       return {
         channelCode: previewDto.channelCode,
@@ -417,7 +424,7 @@ export class TemplatesService {
       }
     }
 
-    const rendered = await this.inlineRenderingService.renderSms(content, params)
+    const rendered = await this.inlineRenderingService.renderSms(content, params, options)
     return {
       channelCode: previewDto.channelCode,
       body: rendered.body,
