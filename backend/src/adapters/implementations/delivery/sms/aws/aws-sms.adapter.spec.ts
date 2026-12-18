@@ -7,6 +7,7 @@ import {
   RateLimitedDeliveryError,
   TransientDeliveryError,
 } from '../../../../../../src/adapters/delivery-errors'
+import { AwsSmsRetryStrategy } from '../../../../../../src/adapters/implementations/delivery/sms/aws/aws-sms-retry'
 import {
   SmsPacingError,
   SmsSendPacer,
@@ -86,6 +87,7 @@ describe('AwsSmsTransport', () => {
     expect(mockClientConfig).toHaveBeenCalledWith({
       region: 'ca-central-1',
       credentials: expect.any(Function),
+      retryStrategy: expect.any(AwsSmsRetryStrategy),
     })
   })
 
@@ -280,6 +282,38 @@ describe('AwsSmsTransport', () => {
       })
 
       expect(order).toEqual(['slot +15557654321', 'send', 'slot +15557654321', 'send'])
+    })
+
+    it.each([
+      ['a single-part body', 'Hi', 1],
+      ['an empty body', '', 1],
+      ['a 400-character GSM body', 'a'.repeat(400), 3],
+      ['a 71-character body that falls back to UCS-2', `${'a'.repeat(70)}’`, 2],
+    ])('takes one slot per message part for %s', async (_, body, parts) => {
+      const pacer = { waitForSlot: vi.fn().mockResolvedValue(undefined) }
+      mockClientSend.mockResolvedValue({ MessageId: 'm1' })
+      const transport = await createModule(configured, pacer)
+
+      await transport.send({ to: ['+15559876543', '+15550000001'], body, from: '+15557654321' })
+
+      expect(pacer.waitForSlot.mock.calls).toEqual([
+        ['+15557654321', parts],
+        ['+15557654321', parts],
+      ])
+    })
+
+    it('counts the parts of the whole body it is given, sender name included', async () => {
+      const pacer = { waitForSlot: vi.fn().mockResolvedValue(undefined) }
+      mockClientSend.mockResolvedValue({ MessageId: 'm1' })
+      const transport = await createModule(configured, pacer)
+
+      // 160 characters is one part on its own; the sender name pushes it to two.
+      await transport.send({
+        recipients: { to: ['+15559876543'] },
+        content: { body: `Parks Booking: ${'a'.repeat(160)}` },
+      } as unknown as SendSmsOptions)
+
+      expect(pacer.waitForSlot).toHaveBeenCalledWith('+15551234567', 2)
     })
 
     it('rethrows a pacing error as it was, so the circuit breaker does not count it', async () => {

@@ -496,8 +496,10 @@ groups:
           summary: "ACS delivery failures in {{ $labels.namespace }}"
           description: "Repeated ACS (SMS provider) failures in {{ $labels.namespace }} ({{ $value }} matching log lines over 10m). SMS delivery may be degraded."
 
-      # level=error so success lines containing "failed=0" cannot match.
-      # Threshold is uncalibrated - no SMS traffic observed yet.
+      # Counts failed SMS notifications, the same way EmailSendingFailures counts
+      # email: one "Notification delivery failed" line per notification that ends
+      # failed. A throttled attempt that is retried and then delivered does not
+      # count. Threshold matches the email rule.
       - uid: cn-log-sms-failures
         title: SmsSendingFailures
         condition: C
@@ -513,7 +515,8 @@ groups:
               expr: |
                 sum(count_over_time({namespace=~"f6bc3f-(test|prod)", app="backend"}
                   | json | level="error"
-                  |~ "(?i)sms" |~ "(?i)(fail|error)"
+                  | channel="sms"
+                  |~ "Notification delivery failed"
                 [10m])) by (namespace)
               queryType: instant
               refId: A
@@ -523,7 +526,7 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: { type: gt, params: [10] }
+                - evaluator: { type: gt, params: [5] }
               refId: C
         labels:
           severity: "warning"
@@ -532,7 +535,7 @@ groups:
         annotations:
           short: "{{ $labels.namespace }} SMS send failures elevated"
           summary: "SMS sending failures in {{ $labels.namespace }}"
-          description: "{{ $value }} SMS send failure log lines in {{ $labels.namespace }} over the last 10 minutes."
+          description: "{{ $value }} SMS notifications failed delivery in {{ $labels.namespace }} over the last 10 minutes"
 
       # level=error so success lines containing "failed=0" cannot match.
       - uid: cn-log-webhook-failures
@@ -575,6 +578,10 @@ groups:
       # successes were most of the matches. Threshold lowered to suit, since
       # excluding them put the old value out of reach. Still line-based: queue
       # jobs have no single terminal failure line the way email does.
+      # Leaves out the per-attempt lines of email and SMS delivery jobs ("... delivery
+      # job (attempt 1/3)"): those are retried, then re-queued by the delivery
+      # reconciler, so a provider throttle or brief outage that is later delivered
+      # cannot fire it. A delivery job that ends failed still counts here.
       - uid: cn-log-queue-failures
         title: QueueJobFailures
         condition: C
@@ -591,6 +598,7 @@ groups:
                 sum(count_over_time({namespace=~"f6bc3f-(test|prod)", app="backend"}
                   | json | level="error"
                   |~ "(?i)(job|worker|bullmq)" |~ "(?i)(failed|error)"
+                  !~ "delivery job( failed)? \\(attempt"
                 [10m])) by (namespace)
               queryType: instant
               refId: A

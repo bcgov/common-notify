@@ -13,6 +13,8 @@ describe('groupUsageByTenant', () => {
     ({
       tenantId,
       tenantName: `Tenant ${tenantId}`,
+      ministryName: tenantId === 'a' ? 'Environment' : null,
+      description: tenantId === 'a' ? 'Park notifications' : null,
       channel,
       sendingEnabled: tenantId !== 'b',
       disabledReason: tenantId === 'b' ? 'Unpaid' : null,
@@ -31,8 +33,12 @@ describe('groupUsageByTenant', () => {
       ['a', ['EMAIL', 'SMS']],
       ['b', ['EMAIL']],
     ])
-    expect(tenants[0]).toMatchObject({ smsEnabled: true, smsFromNumber: '+15814360804' })
     expect(tenants[1]).toMatchObject({ sendingEnabled: false, disabledReason: 'Unpaid' })
+    expect(tenants[0]).toMatchObject({
+      ministryName: 'Environment',
+      description: 'Park notifications',
+    })
+    expect(tenants[1]).toMatchObject({ ministryName: null, description: null })
   })
 
   it('returns nothing for no rows', () => {

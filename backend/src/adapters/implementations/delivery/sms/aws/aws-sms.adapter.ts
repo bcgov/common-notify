@@ -13,6 +13,8 @@ import {
 import { TransientDeliveryError, transientFromProviderError } from '../../../../delivery-errors'
 import { mountedAccessKeyProvider } from './aws-sms-credentials'
 import { SmsSendPacer } from '../sms-send-pacer'
+import { AwsSmsRetryStrategy } from './aws-sms-retry'
+import { countSmsSegments } from '../../../../../common/utils/sms-segments'
 
 /** The worker sends a NotifySmsChannel (`recipients.to`, `content.body`) rather than the flat shape. */
 type SmsSendInput = SendSmsOptions & {
@@ -49,6 +51,7 @@ export class AwsSmsTransport implements ISmsTransport {
       this.client = new PinpointSMSVoiceV2Client({
         region: this.configService.get<string>('awsSms.region'),
         credentials: mountedAccessKeyProvider(credentialsDir),
+        retryStrategy: new AwsSmsRetryStrategy(),
       })
     } else {
       this.logger.warn(
@@ -69,8 +72,9 @@ export class AwsSmsTransport implements ISmsTransport {
    *
    * Each outcome is captured rather than allowed to escape, so a failure part-way through does
    * not lose the earlier successes and get them messaged again on the queue's retry. The SDK has
-   * already retried throttling and 5xx by the time a send throws. Each send first waits for its
-   * number's slot under AWS's per-number rate limit.
+   * already retried 5xx by the time a send throws, but not throttling: that comes back at once,
+   * to be retried through the pacer. Each send first waits for its number's slot under AWS's
+   * per-number rate limit, which counts message parts, so a multi-part body takes several slots.
    */
   private async sendEach(
     toNumbers: string[],
@@ -79,10 +83,11 @@ export class AwsSmsTransport implements ISmsTransport {
     tag: string | undefined,
   ): Promise<SendEachOutcome> {
     const results: SmsRecipientResult[] = []
+    const parts = countSmsSegments(body)
 
     for (const [index, recipient] of toNumbers.entries()) {
       try {
-        await this.pacer?.waitForSlot(from)
+        await this.pacer?.waitForSlot(from, parts)
         const response = await this.client!.send(
           new SendTextMessageCommand({
             DestinationPhoneNumber: recipient,
