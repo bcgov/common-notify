@@ -29,7 +29,6 @@ import { FeatureFlagGuard } from '../../common/guards/feature-flag.guard'
 import { FeatureFlag } from '../../common/decorators/feature-flag.decorator'
 import { FeatureFlagCode } from '../../enum/feature-flag-code.enum'
 import type { Tenant } from '../admin/tenants/entities/tenant.entity'
-import { JwtUserExtractor } from '../../common/utils/jwt-user-extractor'
 import { parseListQuery } from '../../common/query/list-query.parser'
 import { EventsService, eventListQueryConfig } from './events.service'
 import { splitDerivedEventFilters } from './event-list-filters'
@@ -63,6 +62,8 @@ const NOT_FOUND_RESPONSE = { status: 404, description: 'No such event for this t
  *
  * Serves /api/v1/events for service-to-service callers authenticated by an API key. The same
  * operations as EventsFrontendController, scoped to the tenant the key is bound to.
+ * Changes are audited as 'system': an API key is shared by everyone in its tenant, so there is no
+ * user to record, the same as for templates created through the API.
  *
  * Gated by a feature flag for now.
  */
@@ -169,8 +170,7 @@ export class EventsController {
     @Body() createEventDto: CreateEventDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
-    const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.createEvent(tenant.id, createEventDto, user)
+    return this.eventsService.createEvent(tenant.id, createEventDto, 'system')
   }
 
   /**
@@ -213,8 +213,7 @@ export class EventsController {
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
     const eventId = await this.eventIdOf(tenant, notificationEventType)
-    const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.updateEvent(tenant.id, eventId, updateEventDto, user)
+    return this.eventsService.updateEvent(tenant.id, eventId, updateEventDto, 'system')
   }
 
   /**
@@ -285,10 +284,9 @@ export class EventsController {
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
     const eventId = await this.eventIdOf(tenant, notificationEventType)
-    const user = JwtUserExtractor.extractUser(req)
     // No authHeader: an API-key caller has no CSTAR user token, so the service checks any
     // submitted group IDs against the tenant's groups as Notify's CSTAR service account.
-    return this.eventsService.updateEmailChannelSetting(tenant.id, eventId, updateDto, user, {
+    return this.eventsService.updateEmailChannelSetting(tenant.id, eventId, updateDto, 'system', {
       tenantId: tenant.externalId,
     })
   }
@@ -338,9 +336,8 @@ export class EventsController {
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
     const eventId = await this.eventIdOf(tenant, notificationEventType)
-    const user = JwtUserExtractor.extractUser(req)
     // No authHeader: CSTAR groups are checked as Notify's service account, as on the full save.
-    return this.eventsService.patchEmailChannelSetting(tenant.id, eventId, patch, user, {
+    return this.eventsService.patchEmailChannelSetting(tenant.id, eventId, patch, 'system', {
       tenantId: tenant.externalId,
     })
   }
@@ -396,8 +393,7 @@ export class EventsController {
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
     const eventId = await this.eventIdOf(tenant, notificationEventType)
-    const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.updateSmsChannelSetting(tenant.id, eventId, updateDto, user)
+    return this.eventsService.updateSmsChannelSetting(tenant.id, eventId, updateDto, 'system')
   }
 
   /**
@@ -441,8 +437,7 @@ export class EventsController {
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
     const eventId = await this.eventIdOf(tenant, notificationEventType)
-    const user = JwtUserExtractor.extractUser(req)
-    return this.eventsService.patchSmsChannelSetting(tenant.id, eventId, patch, user)
+    return this.eventsService.patchSmsChannelSetting(tenant.id, eventId, patch, 'system')
   }
 
   /** Resolve the path's notification event type within the tenant; 404 if it isn't one of the tenant's events. */
