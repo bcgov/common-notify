@@ -111,7 +111,7 @@ describe('EventsController', () => {
     expect(mockEventsService.getEvent).toHaveBeenCalledWith(tenantId, eventId)
   })
 
-  it('creates an event, audited as system', async () => {
+  it('creates an event, audited as system when there is no user token', async () => {
     const dto = { name: 'Permit approved' } as any
 
     await controller.createEvent(createMockRequest(), dto)
