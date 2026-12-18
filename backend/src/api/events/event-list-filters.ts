@@ -31,38 +31,55 @@ export function splitDerivedEventFilters(filters?: string[]): {
       continue
     }
 
-    if (operator !== 'eq' && operator !== 'in') {
-      throw new BadRequestException(`Unsupported operator '${operator}' for field '${field}'`)
-    }
-
-    const values = valueParts.join(':').split('|').filter(Boolean)
-    if (values.length === 0) {
-      throw new BadRequestException(`Filter '${token}' is missing a value`)
-    }
-
+    const values = derivedFilterValues(token, field, operator, valueParts)
     if (field === 'channelCodes') {
-      // Upper-cased and checked against the channels an event can carry, the way the status
-      // values below are checked: the service compares these exactly, so an unknown or
-      // lower-case code would otherwise return an empty page rather than saying why.
-      const channelCodes = values.map((value) => {
-        const channelCode = value.toUpperCase()
-        if (!EVENT_CHANNEL_CODES.has(channelCode as NotificationChannel)) {
-          throw new BadRequestException(`Invalid channel code: '${value}'`)
-        }
-        return channelCode
-      })
-      derived.channelCodes = [...(derived.channelCodes ?? []), ...channelCodes]
-      continue
+      derived.channelCodes = [...(derived.channelCodes ?? []), ...parseChannelCodes(values)]
+    } else {
+      derived.statuses = [...(derived.statuses ?? []), ...parseStatuses(values)]
     }
-
-    const statuses = values.map((value) => {
-      if (!Object.values(EventStatus).includes(value as EventStatus)) {
-        throw new BadRequestException(`Invalid status value: '${value}'`)
-      }
-      return value as EventStatus
-    })
-    derived.statuses = [...(derived.statuses ?? []), ...statuses]
   }
 
   return { filter: remaining, derived }
+}
+
+/** The values of a derived filter token, after checking its operator and that it has some. */
+function derivedFilterValues(
+  token: string,
+  field: string,
+  operator: string,
+  valueParts: string[],
+): string[] {
+  if (operator !== 'eq' && operator !== 'in') {
+    throw new BadRequestException(`Unsupported operator '${operator}' for field '${field}'`)
+  }
+
+  const values = valueParts.join(':').split('|').filter(Boolean)
+  if (values.length === 0) {
+    throw new BadRequestException(`Filter '${token}' is missing a value`)
+  }
+  return values
+}
+
+/**
+ * Upper-cased and checked against the channels an event can carry, the way status values are
+ * checked: the service compares these exactly, so an unknown or lower-case code would otherwise
+ * return an empty page rather than saying why.
+ */
+function parseChannelCodes(values: string[]): string[] {
+  return values.map((value) => {
+    const channelCode = value.toUpperCase()
+    if (!EVENT_CHANNEL_CODES.has(channelCode as NotificationChannel)) {
+      throw new BadRequestException(`Invalid channel code: '${value}'`)
+    }
+    return channelCode
+  })
+}
+
+function parseStatuses(values: string[]): EventStatus[] {
+  return values.map((value) => {
+    if (!Object.values(EventStatus).includes(value as EventStatus)) {
+      throw new BadRequestException(`Invalid status value: '${value}'`)
+    }
+    return value as EventStatus
+  })
 }

@@ -370,7 +370,7 @@ describe('EditEvent', () => {
 
     it('shows a duplicate short name beside the field and in a toast', async () => {
       vi.mocked(updateEvent).mockRejectedValue(
-        Object.assign(new Error('Event Short Name already exists'), {
+        Object.assign(new Error('Short name already exists'), {
           field: 'notificationEventType',
         }),
       )
@@ -378,8 +378,8 @@ describe('EditEvent', () => {
       const field = await screen.findByRole('textbox', { name: /Short name/ })
       await userEvent.type(field, '-v2')
       await userEvent.click(screen.getByRole('button', { name: 'Save Event Settings' }))
-      expect(await screen.findByText('Event Short Name already exists')).toBeInTheDocument()
-      expect(showErrorToast).toHaveBeenCalledWith('Event Short Name already exists')
+      expect(await screen.findByText('Short name already exists')).toBeInTheDocument()
+      expect(showErrorToast).toHaveBeenCalledWith('Short name already exists')
     })
   })
 

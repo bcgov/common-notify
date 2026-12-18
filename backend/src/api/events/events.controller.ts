@@ -23,7 +23,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger'
-import * as express from 'express'
+import type { Request } from 'express'
 import { NotifyServiceGuard } from '../../common/guards/notify-service.guard'
 import { FeatureFlagGuard } from '../../common/guards/feature-flag.guard'
 import { FeatureFlag } from '../../common/decorators/feature-flag.decorator'
@@ -46,6 +46,8 @@ import { EventListQueryDto } from './schemas/event-list-query.dto'
 import { PaginatedEventResponse } from './schemas/paginated-event-response'
 import { EventNotificationResolver } from './event-notification.resolver'
 import { ParseNotificationEventTypePipe } from './pipes/parse-notification-event-type.pipe'
+
+type TenantScopedRequest = Request & { tenant: Tenant }
 
 const EVENT_TYPE_PARAM = {
   name: 'notificationEventType',
@@ -106,7 +108,7 @@ export class EventsController {
   @ApiResponse({ status: 400, description: 'Malformed request.' })
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   async listEvents(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Query() query: EventListQueryDto,
   ): Promise<PaginatedEventResponse> {
     const tenant = this.getTenant(req)
@@ -127,7 +129,7 @@ export class EventsController {
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
   async getEvent(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
@@ -163,7 +165,7 @@ export class EventsController {
     description: 'Event name or notification event type already in use.',
   })
   async createEvent(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Body() createEventDto: CreateEventDto,
   ): Promise<EventResponseDto> {
     const tenant = this.getTenant(req)
@@ -205,7 +207,7 @@ export class EventsController {
     description: 'Event name or notification event type already in use.',
   })
   async updateEvent(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
     @Body() updateEventDto: UpdateEventDto,
   ): Promise<EventResponseDto> {
@@ -277,7 +279,7 @@ export class EventsController {
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
   async updateEmailChannelSetting(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
     @Body() updateDto: UpdateEmailChannelSettingDto,
   ): Promise<EventResponseDto> {
@@ -330,7 +332,7 @@ export class EventsController {
   @ApiResponse(UNAUTHORIZED_RESPONSE)
   @ApiResponse(NOT_FOUND_RESPONSE)
   async patchEmailChannelSetting(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
     @Body() patch: PatchEmailChannelSettingDto,
   ): Promise<EventResponseDto> {
@@ -388,7 +390,7 @@ export class EventsController {
   @ApiResponse({ status: 403, description: 'SMS is not enabled for this tenant.' })
   @ApiResponse(NOT_FOUND_RESPONSE)
   async updateSmsChannelSetting(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
     @Body() updateDto: UpdateSmsChannelSettingDto,
   ): Promise<EventResponseDto> {
@@ -433,7 +435,7 @@ export class EventsController {
   @ApiResponse({ status: 403, description: 'SMS is not enabled for this tenant.' })
   @ApiResponse(NOT_FOUND_RESPONSE)
   async patchSmsChannelSetting(
-    @Req() req: express.Request,
+    @Req() req: TenantScopedRequest,
     @Param('notificationEventType', ParseNotificationEventTypePipe) notificationEventType: string,
     @Body() patch: PatchSmsChannelSettingDto,
   ): Promise<EventResponseDto> {
@@ -448,7 +450,7 @@ export class EventsController {
     return this.eventNotificationResolver.resolveEventId(tenant.id, notificationEventType)
   }
 
-  private getTenant(req: express.Request): Tenant {
-    return (req as any).tenant as Tenant
+  private getTenant(req: TenantScopedRequest): Tenant {
+    return req.tenant
   }
 }

@@ -17,6 +17,7 @@ import {
   Req,
 } from '@nestjs/common'
 import type { Queue } from 'bullmq'
+import type { Request as ExpressRequest } from 'express'
 import { FeatureFlagGuard } from '../../common/guards/feature-flag.guard'
 import { SmsChannelFeatureFlagGuard } from '../../common/guards/sms-channel-feature-flag.guard'
 import { HtmlBodyTypeFeatureFlagGuard } from '../../common/guards/html-body-type-feature-flag.guard'
@@ -67,6 +68,8 @@ import {
   CallbackRegistrationResponse,
   CallbackRegistrationUpdateRequest,
 } from '../webhook/schemas/callback-registration.dto'
+
+type TenantScopedRequest = ExpressRequest & { tenant: Tenant }
 
 // Send routes delegate to NotifySubmissionService, which owns dedup, limits, the safelist and
 // queueing. ChesEmailController is a placeholder that returns 501.
@@ -874,10 +877,6 @@ export class NotifyEventController {
     name: 'preview',
     required: false,
     type: Boolean,
-    // TEMP: prefills "Try it out" with preview=true for stepping through the examples.
-    // Remove before merging.
-    schema: { type: 'boolean', default: true },
-    example: true,
     description:
       'set to true to enable a preview of what would be sent, including template rendering, parameter substitution and recipients. No messages are sent.',
   })
@@ -888,7 +887,7 @@ export class NotifyEventController {
       'with one entry per message.',
   })
   eventSend(
-    @Req() req: any,
+    @Req() req: TenantScopedRequest,
     @Body() body: NotifyEventApiSendRequest,
   ): Promise<NotificationAcceptanceResponse> {
     return this.submissionService.submit(req, body, { eventSend: 'full' })

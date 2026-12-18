@@ -535,6 +535,7 @@ describe('EventNotificationResolver', () => {
         it('replaces the content with an inline body and carries the schedule', async () => {
           const result = await send({
             overrides: {
+              email: { delayedSend: '2026-12-10T09:00:00Z' },
               sms: { content: { body: 'Hi {{name}}' }, delayedSend: '2026-12-10T09:00:00Z' },
             },
           })
@@ -590,20 +591,41 @@ describe('EventNotificationResolver', () => {
           ).rejects.toThrow('3 recipients, over the limit of 2')
         })
 
-        it('refuses different schedules for the email and SMS, before looking up the event', async () => {
-          const result = send({
-            overrides: {
+        it.each([
+          [
+            'different schedules',
+            {
               email: { delayedSend: '2026-12-10T09:00:00Z' },
               sms: { delayedSend: '2026-12-11T09:00:00Z' },
             },
-          })
+          ],
+          ['a schedule on the email only', { email: { delayedSend: '2026-12-10T09:00:00Z' } }],
+          ['a schedule on the SMS only', { sms: { delayedSend: '2026-12-10T09:00:00Z' } }],
+        ])('refuses %s when both channels are sent', async (_label, overrides) => {
+          const result = send({ overrides })
           await expect(result).rejects.toBeInstanceOf(BadRequestException)
           await expect(result).rejects.toMatchObject({
-            response: {
-              message: [expect.stringContaining('overrides.sms.delayedSend must match')],
+            response: { message: [expect.stringContaining('one send has one schedule')] },
+          })
+        })
+
+        it('accepts one moment written with different offsets', async () => {
+          const result = await send({
+            overrides: {
+              email: { delayedSend: '2026-12-10T16:00:00Z' },
+              sms: { delayedSend: '2026-12-10T09:00:00-07:00' },
             },
           })
-          expect(eventRepository.findOne).not.toHaveBeenCalled()
+          expect(result.email?.delayedSend).toBe('2026-12-10T16:00:00Z')
+          expect(result.sms?.delayedSend).toBe('2026-12-10T09:00:00-07:00')
+        })
+
+        it('accepts a schedule on the one channel that is sent', async () => {
+          const result = await send({
+            overrides: { email: {}, sms: { delayedSend: '2026-12-10T09:00:00Z' } },
+          })
+          expect(result.email).toBeUndefined()
+          expect(result.sms?.delayedSend).toBe('2026-12-10T09:00:00Z')
         })
 
         it('accepts the same schedule on both channels', async () => {
@@ -654,11 +676,11 @@ describe('EventNotificationResolver', () => {
         vi.mocked(eventRepository.findOne).mockResolvedValue(eventOf(emailSetting(), smsSetting()))
 
         const result = await send({
-          overrides: { email: { delayedSend: '2026-12-10T09:00:00Z' } },
+          overrides: { email: { content: { subject: 'Hi', body: 'Hello' } } },
           augments: { email: { recipients: { cc: ['extra@gov.bc.ca'] } } },
         })
         expect(result.email?.recipients.cc).toEqual(['extra@gov.bc.ca'])
-        expect(result.email?.delayedSend).toBe('2026-12-10T09:00:00Z')
+        expect(result.email?.content).toEqual({ subject: 'Hi', body: 'Hello' })
         expect(result.sms).toEqual({
           recipients: { to: ['+12505550123', '+16045550147'] },
           content: { templateId: 'sms-template' },

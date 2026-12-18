@@ -121,6 +121,17 @@ function valueOr<T>(patched: T | undefined, stored: T): T {
   return patched === undefined ? stored : patched
 }
 
+/**
+ * A patch that does nothing but switch the channel off. It needs none of a full save's checks,
+ * so a stale stored template or an unreachable CSTAR cannot stop a channel being turned off.
+ */
+function onlySwitchesOff(patch: { active?: boolean }): boolean {
+  return (
+    patch.active === false &&
+    Object.entries(patch).every(([key, value]) => key === 'active' || value === undefined)
+  )
+}
+
 @Injectable()
 export class EventsService {
   private readonly logger = new Logger(EventsService.name)
@@ -463,6 +474,7 @@ export class EventsService {
    * updateEmailChannelSetting, so every check a full save makes applies here too. A field the
    * patch omits keeps its stored value; null or an empty list clears it. Activation is checked
    * against the merged settings. An event with no email settings yet starts from empty ones.
+   * A patch of `{ active: false }` alone only switches the channel off, like deactivateEmailChannel.
    *
    * @param tenantId The tenant ID
    * @param eventId The event ID
@@ -476,6 +488,8 @@ export class EventsService {
     userId: string = 'system',
     cstar?: CstarRequestContext,
   ): Promise<EventResponseDto> {
+    if (onlySwitchesOff(patch)) return this.deactivateEmailChannel(tenantId, eventId, userId)
+
     const event = await this.findEvent(tenantId, eventId)
     const current = this.findSetting(event, NotificationChannel.EMAIL)
     const addresses = (kind: EventRecipientKind) =>
@@ -582,7 +596,8 @@ export class EventsService {
 
   /**
    * Partially update an event's SMS channel settings (API-key callers). Same merge rules as
-   * patchEmailChannelSetting; the result is saved through updateSmsChannelSetting.
+   * patchEmailChannelSetting, including `{ active: false }` alone only switching the channel off;
+   * the result is saved through updateSmsChannelSetting.
    *
    * @param tenantId The tenant ID
    * @param eventId The event ID
@@ -595,6 +610,8 @@ export class EventsService {
     patch: PatchSmsChannelSettingDto,
     userId: string = 'system',
   ): Promise<EventResponseDto> {
+    if (onlySwitchesOff(patch)) return this.deactivateSmsChannel(tenantId, eventId, userId)
+
     const event = await this.findEvent(tenantId, eventId)
     const current = this.findSetting(event, NotificationChannel.SMS)
 
@@ -878,7 +895,7 @@ export class EventsService {
       statusCode: 409,
       code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
       field: 'notificationEventType',
-      message: 'Event Short Name already exists',
+      message: 'Notification event type already exists',
     })
   }
 

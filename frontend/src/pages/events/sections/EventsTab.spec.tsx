@@ -99,7 +99,7 @@ describe('EventsTab', () => {
 
   it('shows a server conflict beside the field and clears it on edit', async () => {
     const onSave = vi.fn().mockRejectedValue(
-      Object.assign(new Error('Event Short Name already exists'), {
+      Object.assign(new Error('Short name already exists'), {
         field: 'notificationEventType',
       }),
     )
@@ -107,10 +107,10 @@ describe('EventsTab', () => {
     const field = screen.getByRole('textbox', { name: /Short name/ })
     await userEvent.type(field, '-v2')
     await userEvent.click(saveButton())
-    expect(await screen.findByText('Event Short Name already exists')).toBeInTheDocument()
+    expect(await screen.findByText('Short name already exists')).toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
     await userEvent.type(field, '-unique')
-    expect(screen.queryByText('Event Short Name already exists')).not.toBeInTheDocument()
+    expect(screen.queryByText('Short name already exists')).not.toBeInTheDocument()
     expect(saveButton()).toBeEnabled()
   })
   it('shows the saved name and description under the section heading', () => {

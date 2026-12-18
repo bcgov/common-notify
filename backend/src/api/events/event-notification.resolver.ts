@@ -34,8 +34,7 @@ const isEmptyOverride = (override?: object): boolean =>
 
 /**
  * Mistakes in the request itself, checked before anything is looked up: adding to a channel the
- * same request turns off, and giving the two channels different schedules - the pipeline holds
- * one send to one schedule.
+ * same request turns off.
  */
 function assertConsistentAdjustments({ overrides, augments }: EventSendAdjustments): void {
   if (isEmptyOverride(overrides?.email) && augments?.email) {
@@ -48,11 +47,29 @@ function assertConsistentAdjustments({ overrides, augments }: EventSendAdjustmen
       'augments.sms adds to an SMS that overrides.sms: {} turns off.',
     )
   }
+}
+
+/**
+ * The pipeline holds one send to one schedule, so when both channels are sent they must agree on
+ * it: delayed to the same moment, or not delayed. A delay on one channel alone would otherwise
+ * hold the other. Compared as instants, since one moment can be written with different offsets.
+ */
+function assertOneSchedule(
+  overrides: EventSendAdjustments['overrides'],
+  sendEmail: boolean,
+  sendSms: boolean,
+): void {
   const emailDelay = overrides?.email?.delayedSend
   const smsDelay = overrides?.sms?.delayedSend
-  if (emailDelay !== undefined && smsDelay !== undefined && emailDelay !== smsDelay) {
+  if (!sendEmail || !sendSms || (emailDelay === undefined && smsDelay === undefined)) return
+  const sameMoment =
+    emailDelay !== undefined &&
+    smsDelay !== undefined &&
+    new Date(emailDelay).getTime() === new Date(smsDelay).getTime()
+  if (!sameMoment) {
     throw new BadRequestException([
-      'overrides.sms.delayedSend must match overrides.email.delayedSend: one send has one schedule',
+      'overrides.email.delayedSend and overrides.sms.delayedSend must be the same moment when both ' +
+        'channels are sent: one send has one schedule',
     ])
   }
 }
@@ -144,37 +161,15 @@ export class EventNotificationResolver {
     const smsOverride = overrides?.sms
     const emailAugment = augments?.email?.recipients
     const smsAugment = augments?.sms?.recipients
-    const skipEmail = isEmptyOverride(emailOverride)
-    const skipSms = isEmptyOverride(smsOverride)
     assertConsistentAdjustments(adjustments)
 
-    // Adjusting a channel is asking for it to be sent, so one that cannot be is an error rather
-    // than a channel to skip. Turning a channel off is not adjusting it.
-    const emailAdjusted = !skipEmail && !!(emailOverride || emailAugment)
-    const smsAdjusted = !skipSms && !!(smsOverride || smsAugment)
-
     const event = await this.findEvent(tenantId, eventId)
-    const emailSetting = this.liveSetting(event, NotificationChannel.EMAIL)
-    const smsSetting = this.liveSetting(event, NotificationChannel.SMS)
-
-    if (emailAdjusted) this.assertChannelActive(emailSetting, 'email')
-    if (smsAdjusted) {
-      if (!(await this.isSmsEnabled(tenantId))) {
-        throw new ForbiddenException('SMS notifications are not enabled for this tenant')
-      }
-      this.assertChannelActive(smsSetting, 'SMS')
-    }
-
-    const sendEmail = !skipEmail && !!emailSetting?.active
-    const sendSms =
-      !skipSms && !!smsSetting?.active && (smsAdjusted || (await this.isSmsEnabled(tenantId)))
-    if (!sendEmail && !sendSms) {
-      throw new UnprocessableEntityException(
-        skipEmail || skipSms
-          ? 'This send has no channel left to send on once its overrides are applied.'
-          : 'This event has no active channel to send on. Turn on its email or SMS notification.',
-      )
-    }
+    const { emailSetting, smsSetting, sendEmail, sendSms } = await this.channelsToSend(
+      tenantId,
+      event,
+      adjustments,
+    )
+    assertOneSchedule(overrides, sendEmail, sendSms)
 
     // Each channel's own params go on its section, where the pipeline merges them over the
     // shared params for that channel alone. Params for a channel that is not sent are dropped.
@@ -201,6 +196,50 @@ export class EventNotificationResolver {
         },
       }),
     } as NotifySimpleRequest
+  }
+
+  /**
+   * Which of the event's channels a full send goes out on. Adjusting a channel is asking for it to
+   * be sent, so one that cannot be is an error rather than a channel to skip. Turning a channel
+   * off with `{}` is not adjusting it.
+   */
+  private async channelsToSend(
+    tenantId: string,
+    event: NotifyEvent,
+    { overrides, augments }: EventSendAdjustments,
+  ): Promise<{
+    emailSetting?: EventChannelSetting
+    smsSetting?: EventChannelSetting
+    sendEmail: boolean
+    sendSms: boolean
+  }> {
+    const skipEmail = isEmptyOverride(overrides?.email)
+    const skipSms = isEmptyOverride(overrides?.sms)
+    const emailAdjusted = !skipEmail && !!(overrides?.email || augments?.email?.recipients)
+    const smsAdjusted = !skipSms && !!(overrides?.sms || augments?.sms?.recipients)
+
+    const emailSetting = this.liveSetting(event, NotificationChannel.EMAIL)
+    const smsSetting = this.liveSetting(event, NotificationChannel.SMS)
+
+    if (emailAdjusted) this.assertChannelActive(emailSetting, 'email')
+    if (smsAdjusted) {
+      if (!(await this.isSmsEnabled(tenantId))) {
+        throw new ForbiddenException('SMS notifications are not enabled for this tenant')
+      }
+      this.assertChannelActive(smsSetting, 'SMS')
+    }
+
+    const sendEmail = !skipEmail && !!emailSetting?.active
+    const sendSms =
+      !skipSms && !!smsSetting?.active && (smsAdjusted || (await this.isSmsEnabled(tenantId)))
+    if (!sendEmail && !sendSms) {
+      throw new UnprocessableEntityException(
+        skipEmail || skipSms
+          ? 'This send has no channel left to send on once its overrides are applied.'
+          : 'This event has no active channel to send on. Turn on its email or SMS notification.',
+      )
+    }
+    return { emailSetting, smsSetting, sendEmail, sendSms }
   }
 
   /** The email section of a full send: the event's lists, with the caller's adjustments applied. */

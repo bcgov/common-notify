@@ -1769,13 +1769,13 @@ describe('EventsService', () => {
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
       const cstar = { tenantId: 'cstar-tenant' }
 
-      await service.patchEmailChannelSetting(tenantId, eventId, { active: false }, 'user', cstar)
+      await service.patchEmailChannelSetting(tenantId, eventId, { active: true }, 'user', cstar)
 
       expect(save).toHaveBeenCalledWith(
         tenantId,
         eventId,
         {
-          active: false,
+          active: true,
           senderEmail: 'sender@gov.bc.ca',
           templateId,
           to: ['to@example.com'],
@@ -1844,6 +1844,27 @@ describe('EventsService', () => {
       ).rejects.toThrow(NotFoundException)
       expect(save).not.toHaveBeenCalled()
     })
+
+    it('only switches the channel off for { active: false } alone, skipping the full save', async () => {
+      const deactivate = vi.spyOn(service, 'deactivateEmailChannel').mockResolvedValue({} as any)
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { active: false }, 'user')
+
+      expect(deactivate).toHaveBeenCalledWith(tenantId, eventId, 'user')
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it('saves in full when switching off comes with other changes', async () => {
+      const deactivate = vi.spyOn(service, 'deactivateEmailChannel')
+      mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
+
+      await service.patchEmailChannelSetting(tenantId, eventId, { active: false, templateId: null })
+
+      expect(deactivate).not.toHaveBeenCalled()
+      expect(save.mock.calls[0][2]).toEqual(
+        expect.objectContaining({ active: false, templateId: null }),
+      )
+    })
   })
 
   describe('patchSmsChannelSetting', () => {
@@ -1870,14 +1891,23 @@ describe('EventsService', () => {
         ]),
       )
 
-      await service.patchSmsChannelSetting(tenantId, eventId, { active: false }, 'user')
+      await service.patchSmsChannelSetting(tenantId, eventId, { active: true }, 'user')
 
       expect(save).toHaveBeenCalledWith(
         tenantId,
         eventId,
-        { active: false, templateId, to: ['+12505550123'] },
+        { active: true, templateId, to: ['+12505550123'] },
         'user',
       )
+    })
+
+    it('only switches the channel off for { active: false } alone, skipping the full save', async () => {
+      const deactivate = vi.spyOn(service, 'deactivateSmsChannel').mockResolvedValue({} as any)
+
+      await service.patchSmsChannelSetting(tenantId, eventId, { active: false }, 'user')
+
+      expect(deactivate).toHaveBeenCalledWith(tenantId, eventId, 'user')
+      expect(save).not.toHaveBeenCalled()
     })
 
     it('starts from empty settings when the event has no SMS channel yet', async () => {

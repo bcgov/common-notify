@@ -30,7 +30,7 @@ function toEventApiError(error: unknown, messages: EventApiMessages): Error {
   if (status === STATUS_CODES.Conflict && messages.conflict) {
     const body = axiosError.response?.data as { code?: string; field?: string } | undefined
     if (body?.code === 'NOTIFICATION_EVENT_TYPE_EXISTS') {
-      return Object.assign(new Error('Event Short Name already exists'), {
+      return Object.assign(new Error('Short name already exists'), {
         status,
         code: body.code,
         field: 'notificationEventType',

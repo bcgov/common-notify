@@ -143,7 +143,7 @@ describe('events.api', () => {
           data: {
             code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
             field: 'notificationEventType',
-            message: 'Event Short Name already exists',
+            message: 'Notification event type already exists',
           },
         },
       })
@@ -152,7 +152,7 @@ describe('events.api', () => {
       ).rejects.toMatchObject({
         status: 409,
         field: 'notificationEventType',
-        message: 'Event Short Name already exists',
+        message: 'Short name already exists',
       })
     })
     const data = { name: 'Permit renewal' } as Parameters<typeof createEvent>[0]
