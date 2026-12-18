@@ -763,7 +763,7 @@ export class NotifySimpleFrontendController {
 @ApiTags('Send')
 @ApiSecurity('api-key')
 @Controller('notifyevent')
-@UseGuards(NotifyServiceGuard)
+@UseGuards(NotifyServiceGuard, HtmlBodyTypeFeatureFlagGuard)
 export class NotifyEventController {
   constructor(private readonly submissionService: NotifySubmissionService) {}
 

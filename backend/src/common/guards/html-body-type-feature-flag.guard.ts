@@ -62,7 +62,8 @@ export class HtmlBodyTypeFeatureFlagGuard implements CanActivate {
    *
    * Covers both request shapes: a single channel posted on its own (`{ recipients, content }`)
    * and the multi-channel envelope (`{ email, sms, msgApp }`). A merge send carries its content
-   * in the same place, so it needs no separate case.
+   * in the same place, so it needs no separate case. An event send carries replacement content
+   * under `overrides`, so that is checked too.
    */
   private static channelsRequestingHtml(body: unknown): string[] {
     if (!body || typeof body !== 'object') {
@@ -75,6 +76,8 @@ export class HtmlBodyTypeFeatureFlagGuard implements CanActivate {
       ['email', payload.email?.content],
       ['sms', payload.sms?.content],
       ['msgApp', payload.msgApp?.content],
+      ['overrides.email', payload.overrides?.email?.content],
+      ['overrides.sms', payload.overrides?.sms?.content],
     ]
 
     return candidates

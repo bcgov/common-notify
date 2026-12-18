@@ -2545,6 +2545,28 @@ describe('Notify Controllers', () => {
       expect(doc.paths['/api/v1/notifysimple']).toBeDefined()
       expect(doc.paths['/api/v1/notifyevent']).toBeUndefined()
     })
+
+    it('refuses an html override when the tenant does not hold html_body_type', async () => {
+      mockFeatureFlagService.isEnabled.mockImplementation((code: string) =>
+        Promise.resolve(code !== 'html_body_type'),
+      )
+
+      await request(app.getHttpServer())
+        .post('/api/v1/notifyevent')
+        .send({
+          notificationEventType: 'permit-approved',
+          overrides: {
+            email: { content: { subject: 'Hi', body: '<p>Hi</p>', bodyType: 'html' } },
+          },
+        })
+        .expect(403)
+
+      expect(mockFeatureFlagService.isEnabled).toHaveBeenCalledWith(
+        'html_body_type',
+        'test-tenant-id',
+      )
+      expect(mockIngestionQueue.add).not.toHaveBeenCalled()
+    })
   })
 
   describe('NotifyController', () => {
