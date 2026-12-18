@@ -17,9 +17,9 @@ export class UpdateEventDto {
   @IsString()
   @MaxLength(64)
   @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
-    message: 'eventShortName must contain letters or digits separated by single hyphens',
+    message: 'notificationEventType must contain letters or digits separated by single hyphens',
   })
-  eventShortName?: string
+  notificationEventType?: string
 
   /**
    * Event name (must be unique within the tenant, case insensitively)

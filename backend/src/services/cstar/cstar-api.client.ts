@@ -379,6 +379,17 @@ export class CstarApiClient {
   }
 
   /**
+   * The groups that a CSTAR tenant belongs to, authenticated as Notify's CSTAR service account,
+   * so it works with no user present. Used to check that the group IDs an API-key caller saves
+   * on an event belong to that tenant.
+   *
+   * @param tenantId The CSTAR tenant ID (notify's tenant.externalId)
+   */
+  async getTenantGroupsAsServiceAccount(tenantId: string): Promise<CstarGroupDto[]> {
+    return this.withServiceAccount((authHeader) => this.getTenantGroups(tenantId, authHeader))
+  }
+
+  /**
    * The email addresses of the members of one or more CSTAR groups, for sending a
    * notification to those groups. Authenticated as Notify's CSTAR service account, so it
    * works with no user present.

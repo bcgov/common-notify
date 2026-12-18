@@ -5,7 +5,7 @@ import PageSubHeading from '@/components/PageSubHeading'
 import StickyBar from '@/components/StickyBar'
 
 export type EventSettingsValues = {
-  eventShortName: string
+  notificationEventType: string
   name: string
   description: string
 }
@@ -35,7 +35,7 @@ const EventsTab: FC<EventsTabProps> = ({
   // Seeded once at mount. The page passes the saved event back in via `values`, which is
   // what the change check below compares against, so there is no effect keeping these in sync.
   const [name, setName] = useState(values.name)
-  const [eventShortName, setEventShortName] = useState(values.eventShortName)
+  const [notificationEventType, setNotificationEventType] = useState(values.notificationEventType)
   const [shortNameEdited, setShortNameEdited] = useState(false)
   const [shortNameError, setShortNameError] = useState<string>()
   const [description, setDescription] = useState(values.description)
@@ -47,15 +47,15 @@ const EventsTab: FC<EventsTabProps> = ({
     setCopyError(false)
     setCopiedShortName(undefined)
     try {
-      await navigator.clipboard.writeText(values.eventShortName)
-      setCopiedShortName(values.eventShortName)
+      await navigator.clipboard.writeText(values.notificationEventType)
+      setCopiedShortName(values.notificationEventType)
     } catch {
       setCopyError(true)
     }
   }
 
   const trimmedName = name.trim()
-  const normalizedShortName = eventShortName.trim().toLowerCase()
+  const normalizedShortName = notificationEventType.trim().toLowerCase()
   const shortNameInvalid =
     !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(normalizedShortName) || normalizedShortName.length > 64
   const trimmedDescription = description.trim()
@@ -63,7 +63,7 @@ const EventsTab: FC<EventsTabProps> = ({
   const settingsChanged =
     trimmedName !== values.name ||
     trimmedDescription !== values.description ||
-    normalizedShortName !== values.eventShortName
+    normalizedShortName !== values.notificationEventType
   const isSaveDisabled =
     isDisabled ||
     saving ||
@@ -84,14 +84,14 @@ const EventsTab: FC<EventsTabProps> = ({
     try {
       await onSave({
         name: trimmedName,
-        eventShortName: normalizedShortName,
+        notificationEventType: normalizedShortName,
         description: trimmedDescription,
       })
-      setEventShortName(normalizedShortName)
+      setNotificationEventType(normalizedShortName)
     } catch (error) {
       if (
         error instanceof Error &&
-        (error as Error & { field?: string }).field === 'eventShortName'
+        (error as Error & { field?: string }).field === 'notificationEventType'
       ) {
         setShortNameError(error.message)
       }
@@ -110,7 +110,7 @@ const EventsTab: FC<EventsTabProps> = ({
         onChange={(value) => {
           setName(value)
           if (isCreating && !shortNameEdited) {
-            setEventShortName(suggestShortName(value))
+            setNotificationEventType(suggestShortName(value))
             setShortNameError(undefined)
           }
         }}
@@ -122,9 +122,9 @@ const EventsTab: FC<EventsTabProps> = ({
 
       <TextField
         label="Short name"
-        value={eventShortName}
+        value={notificationEventType}
         onChange={(value) => {
-          setEventShortName(value)
+          setNotificationEventType(value)
           setShortNameEdited(true)
           setShortNameError(undefined)
         }}
@@ -137,15 +137,17 @@ const EventsTab: FC<EventsTabProps> = ({
         errorMessage={shortNameError || 'Enter 1–64 letters or digits separated by single hyphens.'}
       />
 
-      {!isCreating && values.eventShortName && (
+      {!isCreating && values.notificationEventType && (
         <div>
           <p>
-            API short name: <code>{values.eventShortName}</code>
+            API short name: <code>{values.notificationEventType}</code>
           </p>
           <Button type="button" variant="secondary" onClick={copyShortName}>
             Copy short name to clipboard
           </Button>
-          <output>{copiedShortName === values.eventShortName ? 'Short name copied' : ''}</output>
+          <output>
+            {copiedShortName === values.notificationEventType ? 'Short name copied' : ''}
+          </output>
           {copyError && (
             <p role="alert">Could not copy short name. Select and copy the value above.</p>
           )}

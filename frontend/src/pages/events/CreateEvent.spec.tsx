@@ -26,12 +26,14 @@ describe('CreateEvent', () => {
 
   it('shows short-name conflicts in a toast and beside the field', async () => {
     vi.mocked(createEvent).mockRejectedValue(
-      Object.assign(new Error('Event Short Name already exists'), { field: 'eventShortName' }),
+      Object.assign(new Error('Short name already exists'), {
+        field: 'notificationEventType',
+      }),
     )
     render(<CreateEvent />)
     await fillForm()
-    expect(await screen.findByText('Event Short Name already exists')).toBeInTheDocument()
-    expect(showErrorToast).toHaveBeenCalledWith('Event Short Name already exists')
+    expect(await screen.findByText('Short name already exists')).toBeInTheDocument()
+    expect(showErrorToast).toHaveBeenCalledWith('Short name already exists')
     expect(screen.getByRole('textbox', { name: /Short name/ })).toHaveAttribute(
       'aria-invalid',
       'true',
@@ -67,7 +69,7 @@ describe('CreateEvent', () => {
     )
     expect(createEvent).toHaveBeenCalledWith({
       name: 'Renewal',
-      eventShortName: 'renewal',
+      notificationEventType: 'renewal',
       description: 'Annual renewal',
     })
     expect(showSuccessToast).toHaveBeenCalled()

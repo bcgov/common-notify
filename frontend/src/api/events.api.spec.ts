@@ -141,18 +141,18 @@ describe('events.api', () => {
         response: {
           status: 409,
           data: {
-            code: 'EVENT_SHORT_NAME_EXISTS',
-            field: 'eventShortName',
-            message: 'Event Short Name already exists',
+            code: 'NOTIFICATION_EVENT_TYPE_EXISTS',
+            field: 'notificationEventType',
+            message: 'Notification event type already exists',
           },
         },
       })
       await expect(
-        createEvent({ name: 'Permit', eventShortName: 'permit', description: 'Test' }),
+        createEvent({ name: 'Permit', notificationEventType: 'permit', description: 'Test' }),
       ).rejects.toMatchObject({
         status: 409,
-        field: 'eventShortName',
-        message: 'Event Short Name already exists',
+        field: 'notificationEventType',
+        message: 'Short name already exists',
       })
     })
     const data = { name: 'Permit renewal' } as Parameters<typeof createEvent>[0]
