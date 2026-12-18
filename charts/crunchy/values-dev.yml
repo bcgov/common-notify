@@ -9,6 +9,19 @@ crunchy: # enable it for TEST and PROD, for PR based pipelines simply use single
   image: 'artifacts.developer.gov.bc.ca/bcgov-docker-local/crunchy-postgres-gis:ubi9-18.1-3.6-20260910'
   openshift: true
   imagePullPolicy: IfNotPresent
+  # Replaces action-crunchy's default user list, so the three defaults are repeated
+  # here. PR users (app-<PR#>) are added to the live cluster by the action and are
+  # dropped from the spec whenever this list changes, until each PR redeploys.
+  users:
+    - name: '{{ .Values.global.config.dbName }}'
+      databases: ['{{ .Values.global.config.dbName }}']
+    - name: postgres
+      databases: [postgres, '{{ .Values.global.config.dbName }}']
+    - name: '{{ .Values.global.config.dbName }}proxy'
+      databases: ['{{ .Values.global.config.dbName }}', postgres]
+    # MCP console (ContextForge). Owns only its own database; Notify's user has no access.
+    - name: mcp-console
+      databases: [mcp-console]
   # enable below to start a new crunchy cluster after disaster from a backed-up location, crunchy will choose the best place to recover from.
   # follow https://access.crunchydata.com/documentation/postgres-operator/5.2.0/tutorial/disaster-recovery/
   # Clone From Backups Stored in S3 / GCS / Azure Blob Storage
