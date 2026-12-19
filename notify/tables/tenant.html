@@ -196,6 +196,11 @@
                                                 <td class="constraint detail"><span title='Cascade on delete:&#10;Deletion of parent deletes child'>C</span></td>
                                             </tr>
                                             <tr>
+                                                <td title="tenant_tutorial.tenant_id references tenant.id via fk_tenant_tutorial_tenant"><a href='tenant_tutorial.html'>tenant_tutorial</a><span class='relatedKey'>.tenant_id</span></td>
+                                                <td class="constraint detail">fk_tenant_tutorial_tenant</td>
+                                                <td class="constraint detail"><span title='Cascade on delete:&#10;Deletion of parent deletes child'>C</span></td>
+                                            </tr>
+                                            <tr>
                                                 <td title="tenant_usage.tenant_id references tenant.id via fk_tenant_usage_tenant"><a href='tenant_usage.html'>tenant_usage</a><span class='relatedKey'>.tenant_id</span></td>
                                                 <td class="constraint detail">fk_tenant_usage_tenant</td>
                                                 <td class="constraint detail"><span title='Cascade on delete:&#10;Deletion of parent deletes child'>C</span></td>
@@ -444,6 +449,40 @@
                                     </td>
                                     <td><p>When sending was disabled. NULL while status is active.</p></td>
                                 </tr>
+                                <tr>
+                                    <td><span id="ministry_name">ministry_name</span></td>
+                                    <td>text</td>
+                                    <td>2147483647</td>
+                                    <td title='nullable'>√</td>
+                                    <td title=''></td>
+                                    <td>null</td>
+                                    <td>
+                                        <table border='0' cellspacing='0' cellpadding='0'>
+                                        </table>
+                                    </td>
+                                    <td>
+                                        <table border='0' cellspacing='0' cellpadding='0'>
+                                        </table>
+                                    </td>
+                                    <td><p>Ministry name from CSTAR.</p></td>
+                                </tr>
+                                <tr>
+                                    <td><span id="description">description</span></td>
+                                    <td>text</td>
+                                    <td>2147483647</td>
+                                    <td title='nullable'>√</td>
+                                    <td title=''></td>
+                                    <td>null</td>
+                                    <td>
+                                        <table border='0' cellspacing='0' cellpadding='0'>
+                                        </table>
+                                    </td>
+                                    <td>
+                                        <table border='0' cellspacing='0' cellpadding='0'>
+                                        </table>
+                                    </td>
+                                    <td><p>Tenant description from CSTAR.</p></td>
+                                </tr>
                                 </tbody>
                             </table>
                         </div>
@@ -528,8 +567,8 @@
                                     <div class="chart tab-pane active" id="oneDegreeImg-chart" style="position: relative; overflow-x:auto;">
                                         <map id="oneDegreeRelationshipsDiagram" name="oneDegreeRelationshipsDiagram">
 <area shape="rect" id="node1" href="api_key_consumer.html" target="_top" title="api_key_consumer" alt="" coords="687,5,913,211">
-<area shape="rect" id="node2" href="tenant.html" target="_top" title="tenant" alt="" coords="284,1227,616,1707">
-<area shape="rect" id="node9" href="tenant_status_code.html" target="_top" title="tenant_status_code" alt="" coords="5,1347,240,1464">
+<area shape="rect" id="node2" href="tenant.html" target="_top" title="tenant" alt="" coords="284,1323,616,1861">
+<area shape="rect" id="node9" href="tenant_status_code.html" target="_top" title="tenant_status_code" alt="" coords="5,1443,240,1560">
 <area shape="rect" id="node3" href="attachment.html" target="_top" title="attachment" alt="" coords="713,228,887,404">
 <area shape="rect" id="node4" href="client_tenant_mapping.html" target="_top" title="client_tenant_mapping" alt="" coords="669,421,931,597">
 <area shape="rect" id="node5" href="feature_flag.html" target="_top" title="feature_flag" alt="" coords="713,615,887,791">
@@ -542,48 +581,50 @@
 <area shape="rect" id="node13" href="tenant_request.html" target="_top" title="tenant_request" alt="" coords="697,1653,903,1888">
 <area shape="rect" id="node14" href="tenant_settings.html" target="_top" title="tenant_settings" alt="" coords="660,1905,940,2081">
 <area shape="rect" id="node15" href="tenant_sms_number.html" target="_top" title="tenant_sms_number" alt="" coords="679,2099,921,2304">
-<area shape="rect" id="node16" href="tenant_usage.html" target="_top" title="tenant_usage" alt="" coords="707,2321,893,2556">
-<area shape="rect" id="node17" href="webhook_config.html" target="_top" title="webhook_config" alt="" coords="1001,2357,1209,2592">
-<area shape="rect" id="node18" href="webhook_delivery_log.html" target="_top" title="webhook_delivery_log" alt="" coords="1269,2328,1524,2563">
+<area shape="rect" id="node16" href="tenant_tutorial.html" target="_top" title="tenant_tutorial" alt="" coords="687,2321,913,2439">
+<area shape="rect" id="node17" href="tenant_usage.html" target="_top" title="tenant_usage" alt="" coords="707,2456,893,2691">
+<area shape="rect" id="node18" href="webhook_config.html" target="_top" title="webhook_config" alt="" coords="1001,2492,1209,2727">
+<area shape="rect" id="node19" href="webhook_delivery_log.html" target="_top" title="webhook_delivery_log" alt="" coords="1269,2463,1524,2697">
 </map>
                                         <a name='diagram'><img id="oneDegreeImg" src="../diagrams/tables/tenant.1degree.png" usemap="#oneDegreeRelationshipsDiagram" class="diagram" border="0" align="left"></a>
                                     </div>
                                     <div class="chart tab-pane " id="twodegreesDegreeImg-chart" style="position: relative; overflow-x:auto;">
                                         <map id="twoDegreesRelationshipsDiagram" name="twoDegreesRelationshipsDiagram">
-<area shape="rect" id="node1" href="api_key_consumer.html" target="_top" title="api_key_consumer" alt="" coords="691,1773,917,1979">
-<area shape="rect" id="node2" href="tenant.html" target="_top" title="tenant" alt="" coords="284,864,616,1344">
-<area shape="rect" id="node20" href="tenant_status_code.html" target="_top" title="tenant_status_code" alt="" coords="5,984,240,1101">
-<area shape="rect" id="node3" href="api_key_limit.html" target="_top" title="api_key_limit" alt="" coords="1056,1881,1239,1969">
-<area shape="rect" id="node4" href="notification_channel_code.html" target="_top" title="notification_channel_code" alt="" coords="660,1541,948,1629">
-<area shape="rect" id="node5" href="api_key_limit_alert.html" target="_top" title="api_key_limit_alert" alt="" coords="1033,1776,1261,1864">
-<area shape="rect" id="node6" href="api_key_limit_alert_log.html" target="_top" title="api_key_limit_alert_log" alt="" coords="1364,1580,1623,1668">
-<area shape="rect" id="node7" href="notification_request.html" target="_top" title="notification_request" alt="" coords="1027,711,1268,799">
-<area shape="rect" id="node8" href="usage_period_type_code.html" target="_top" title="usage_period_type_code" alt="" coords="669,1436,939,1524">
-<area shape="rect" id="node13" href="notification_event.html" target="_top" title="notification_event" alt="" coords="691,695,917,783">
-<area shape="rect" id="node17" href="notification_status_code.html" target="_top" title="notification_status_code" alt="" coords="667,872,941,960">
-<area shape="rect" id="node9" href="api_key_usage.html" target="_top" title="api_key_usage" alt="" coords="1051,1671,1243,1759">
-<area shape="rect" id="node10" href="attachment.html" target="_top" title="attachment" alt="" coords="717,1049,891,1225">
-<area shape="rect" id="node11" href="client_tenant_mapping.html" target="_top" title="client_tenant_mapping" alt="" coords="673,1243,935,1419">
-<area shape="rect" id="node12" href="event_channel_setting.html" target="_top" title="event_channel_setting" alt="" coords="1019,605,1276,693">
-<area shape="rect" id="node14" href="email_logo.html" target="_top" title="email_logo" alt="" coords="722,464,886,552">
-<area shape="rect" id="node15" href="feature_flag.html" target="_top" title="feature_flag" alt="" coords="717,5,891,181">
-<area shape="rect" id="node16" href="feature_flag_code.html" target="_top" title="feature_flag_code" alt="" coords="340,37,560,125">
-<area shape="rect" id="node18" href="notification_request_detail.html" target="_top" title="notification_request_detail" alt="" coords="1347,1044,1640,1132">
-<area shape="rect" id="node19" href="recipient_safelist.html" target="_top" title="recipient_safelist" alt="" coords="1039,2023,1256,2228">
-<area shape="rect" id="node21" href="tenant_limit.html" target="_top" title="tenant_limit" alt="" coords="1035,852,1259,1028">
-<area shape="rect" id="node22" href="tenant_limit_alert.html" target="_top" title="tenant_limit_alert" alt="" coords="1026,1369,1269,1545">
-<area shape="rect" id="node23" href="tenant_limit_alert_log.html" target="_top" title="tenant_limit_alert_log" alt="" coords="1367,747,1619,835">
-<area shape="rect" id="node24" href="tenant_request.html" target="_top" title="tenant_request" alt="" coords="701,2427,907,2661">
-<area shape="rect" id="node25" href="tenant_request_type_code.html" target="_top" title="tenant_request_type_code" alt="" coords="306,2449,594,2537">
-<area shape="rect" id="node26" href="tenant_request_status_code.html" target="_top" title="tenant_request_status_code" alt="" coords="299,2555,601,2643">
-<area shape="rect" id="node27" href="tenant_request_sms_number.html" target="_top" title="tenant_request_sms_number" alt="" coords="992,2468,1303,2556">
-<area shape="rect" id="node28" href="sms_number.html" target="_top" title="sms_number" alt="" coords="713,2321,895,2409">
-<area shape="rect" id="node29" href="tenant_settings.html" target="_top" title="tenant_settings" alt="" coords="1007,376,1287,552">
-<area shape="rect" id="node30" href="tenant_sms_number.html" target="_top" title="tenant_sms_number" alt="" coords="1027,2245,1268,2451">
-<area shape="rect" id="node31" href="tenant_usage.html" target="_top" title="tenant_usage" alt="" coords="1054,1117,1241,1352">
-<area shape="rect" id="node32" href="webhook_config.html" target="_top" title="webhook_config" alt="" coords="1043,235,1251,323">
-<area shape="rect" id="node33" href="webhook_type.html" target="_top" title="webhook_type" alt="" coords="707,199,901,287">
-<area shape="rect" id="node34" href="webhook_delivery_log.html" target="_top" title="webhook_delivery_log" alt="" coords="1366,305,1621,393">
+<area shape="rect" id="node1" href="api_key_consumer.html" target="_top" title="api_key_consumer" alt="" coords="691,909,917,1115">
+<area shape="rect" id="node2" href="tenant.html" target="_top" title="tenant" alt="" coords="284,1556,616,2095">
+<area shape="rect" id="node20" href="tenant_status_code.html" target="_top" title="tenant_status_code" alt="" coords="5,1676,240,1793">
+<area shape="rect" id="node3" href="api_key_limit.html" target="_top" title="api_key_limit" alt="" coords="1056,923,1239,1011">
+<area shape="rect" id="node4" href="notification_channel_code.html" target="_top" title="notification_channel_code" alt="" coords="660,1132,948,1220">
+<area shape="rect" id="node5" href="api_key_limit_alert.html" target="_top" title="api_key_limit_alert" alt="" coords="1033,1028,1261,1116">
+<area shape="rect" id="node6" href="api_key_limit_alert_log.html" target="_top" title="api_key_limit_alert_log" alt="" coords="1364,991,1623,1079">
+<area shape="rect" id="node7" href="notification_request.html" target="_top" title="notification_request" alt="" coords="1027,1733,1268,1821">
+<area shape="rect" id="node8" href="usage_period_type_code.html" target="_top" title="usage_period_type_code" alt="" coords="669,404,939,492">
+<area shape="rect" id="node13" href="notification_event.html" target="_top" title="notification_event" alt="" coords="691,1564,917,1652">
+<area shape="rect" id="node17" href="notification_status_code.html" target="_top" title="notification_status_code" alt="" coords="667,1811,941,1899">
+<area shape="rect" id="node9" href="api_key_usage.html" target="_top" title="api_key_usage" alt="" coords="1051,559,1243,647">
+<area shape="rect" id="node10" href="attachment.html" target="_top" title="attachment" alt="" coords="717,2227,891,2403">
+<area shape="rect" id="node11" href="client_tenant_mapping.html" target="_top" title="client_tenant_mapping" alt="" coords="673,5,935,181">
+<area shape="rect" id="node12" href="event_channel_setting.html" target="_top" title="event_channel_setting" alt="" coords="1019,1628,1276,1716">
+<area shape="rect" id="node14" href="email_logo.html" target="_top" title="email_logo" alt="" coords="722,1705,886,1793">
+<area shape="rect" id="node15" href="feature_flag.html" target="_top" title="feature_flag" alt="" coords="717,2420,891,2596">
+<area shape="rect" id="node16" href="feature_flag_code.html" target="_top" title="feature_flag_code" alt="" coords="340,2452,560,2540">
+<area shape="rect" id="node18" href="notification_request_detail.html" target="_top" title="notification_request_detail" alt="" coords="1347,1731,1640,1819">
+<area shape="rect" id="node19" href="recipient_safelist.html" target="_top" title="recipient_safelist" alt="" coords="1039,664,1256,869">
+<area shape="rect" id="node21" href="tenant_limit.html" target="_top" title="tenant_limit" alt="" coords="1035,1241,1259,1417">
+<area shape="rect" id="node22" href="tenant_limit_alert.html" target="_top" title="tenant_limit_alert" alt="" coords="1026,1435,1269,1611">
+<area shape="rect" id="node23" href="tenant_limit_alert_log.html" target="_top" title="tenant_limit_alert_log" alt="" coords="1367,543,1619,631">
+<area shape="rect" id="node24" href="tenant_request.html" target="_top" title="tenant_request" alt="" coords="701,2719,907,2953">
+<area shape="rect" id="node25" href="tenant_request_type_code.html" target="_top" title="tenant_request_type_code" alt="" coords="306,2741,594,2829">
+<area shape="rect" id="node26" href="tenant_request_status_code.html" target="_top" title="tenant_request_status_code" alt="" coords="299,2847,601,2935">
+<area shape="rect" id="node27" href="tenant_request_sms_number.html" target="_top" title="tenant_request_sms_number" alt="" coords="992,2733,1303,2821">
+<area shape="rect" id="node28" href="sms_number.html" target="_top" title="sms_number" alt="" coords="713,2613,895,2701">
+<area shape="rect" id="node29" href="tenant_settings.html" target="_top" title="tenant_settings" alt="" coords="1007,1875,1287,2051">
+<area shape="rect" id="node30" href="tenant_sms_number.html" target="_top" title="tenant_sms_number" alt="" coords="1027,2511,1268,2716">
+<area shape="rect" id="node31" href="tenant_tutorial.html" target="_top" title="tenant_tutorial" alt="" coords="691,775,917,892">
+<area shape="rect" id="node32" href="tenant_usage.html" target="_top" title="tenant_usage" alt="" coords="1054,307,1241,541">
+<area shape="rect" id="node33" href="webhook_config.html" target="_top" title="webhook_config" alt="" coords="1043,2104,1251,2192">
+<area shape="rect" id="node34" href="webhook_type.html" target="_top" title="webhook_type" alt="" coords="707,2085,901,2173">
+<area shape="rect" id="node35" href="webhook_delivery_log.html" target="_top" title="webhook_delivery_log" alt="" coords="1366,2033,1621,2121">
 </map>
                                         <a name='diagram'><img id="twodegreesDegreeImg" src="../diagrams/tables/tenant.2degrees.png" usemap="#twoDegreesRelationshipsDiagram" class="diagram" border="0" align="left"></a>
                                     </div>

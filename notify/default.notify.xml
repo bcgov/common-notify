@@ -1192,6 +1192,7 @@
             <child column="tenant_id" foreignKey="tenant_request_tenant_id_fkey" implied="false" onDeleteCascade="true" schema="notify" table="tenant_request"/>
             <child column="tenant_id" foreignKey="fk_tenant_settings_tenant" implied="false" onDeleteCascade="true" schema="notify" table="tenant_settings"/>
             <child column="tenant_id" foreignKey="tenant_sms_number_tenant_id_fkey" implied="false" onDeleteCascade="true" schema="notify" table="tenant_sms_number"/>
+            <child column="tenant_id" foreignKey="fk_tenant_tutorial_tenant" implied="false" onDeleteCascade="true" schema="notify" table="tenant_tutorial"/>
             <child column="tenant_id" foreignKey="fk_tenant_usage_tenant" implied="false" onDeleteCascade="true" schema="notify" table="tenant_usage"/>
             <child column="tenant_id" foreignKey="webhook_config_tenant_id_fkey" implied="false" onDeleteCascade="true" schema="notify" table="webhook_config"/>
             <child column="tenant_id" foreignKey="webhook_delivery_log_tenant_id_fkey" implied="false" onDeleteCascade="true" schema="notify" table="webhook_delivery_log"/>
@@ -1211,6 +1212,8 @@
          <column autoUpdated="false" defaultValue="null" digits="0" id="11" name="disabled_by" nullable="true" remarks="Stable identifier of the admin who disabled sending (JWT preferred_username). NULL while status is active." size="200" type="varchar" typeCode="12"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="12" name="disabled_by_name" nullable="true" remarks="Display name of that admin at the time. NULL while status is active or if the token carried none." size="200" type="varchar" typeCode="12"/>
          <column autoUpdated="false" defaultValue="null" digits="6" id="13" name="disabled_at" nullable="true" remarks="When sending was disabled. NULL while status is active." size="35" type="timestamptz" typeCode="93"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="14" name="ministry_name" nullable="true" remarks="Ministry name from CSTAR." size="2147483647" type="text" typeCode="12"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="15" name="description" nullable="true" remarks="Tenant description from CSTAR." size="2147483647" type="text" typeCode="12"/>
          <primaryKey column="id" sequenceNumberInPK="1"/>
          <index name="tenant_pkey" unique="true">
             <column ascending="true" name="id"/>
@@ -1525,6 +1528,24 @@
          <primaryKey column="code" sequenceNumberInPK="1"/>
          <index name="tenant_status_code_pkey" unique="true">
             <column ascending="true" name="code"/>
+         </index>
+      </table>
+      <table name="tenant_tutorial" remarks="Tenant-wide progress through the Homepage &quot;Set up your notifications&quot; checklist. One row per tenant, created on first write; a missing row means no step is done." schema="notify" type="TABLE">
+         <column autoUpdated="false" defaultValue="null" digits="0" id="0" name="tenant_id" nullable="false" remarks="Tenant the progress belongs to. Also the primary key. Cascade deleted with the tenant." size="2147483647" type="uuid" typeCode="1111">
+            <parent column="id" foreignKey="fk_tenant_tutorial_tenant" implied="false" onDeleteCascade="true" schema="notify" table="tenant"/>
+         </column>
+         <column autoUpdated="false" defaultValue="false" digits="0" id="1" name="get_started_visited" nullable="false" remarks="True once anyone with a role in the tenant opened the Get Started page, or ticked the &quot;Review the Get Started page&quot; step." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="false" digits="0" id="2" name="tenant_settings_saved" nullable="false" remarks="True once the tenant saved any tab of the Settings page, or ticked the &quot;Set up your tenant&quot; step." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="false" digits="0" id="3" name="template_created" nullable="false" remarks="True once the tenant created a template, or ticked the &quot;Create a template&quot; step." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="false" digits="0" id="4" name="event_created" nullable="false" remarks="True once the tenant created a notification event, or ticked the &quot;Create an event&quot; step." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="false" digits="0" id="5" name="dismissed" nullable="false" remarks="True once someone in the tenant dismissed the checklist; it is then no longer shown." size="1" type="bool" typeCode="-7"/>
+         <column autoUpdated="false" defaultValue="now()" digits="6" id="6" name="created_at" nullable="false" remarks="Timestamp with timezone when the first step was completed." size="35" type="timestamptz" typeCode="93"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="7" name="created_by" nullable="true" remarks="Identifier of the user who completed the first step, or 'migration' for backfilled rows." size="200" type="varchar" typeCode="12"/>
+         <column autoUpdated="false" defaultValue="now()" digits="6" id="8" name="updated_at" nullable="false" remarks="Timestamp with timezone of the last change. Maintained by trg_tenant_tutorial_updated_at." size="35" type="timestamptz" typeCode="93"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="9" name="updated_by" nullable="true" remarks="Identifier of the user who made the last change." size="200" type="varchar" typeCode="12"/>
+         <primaryKey column="tenant_id" sequenceNumberInPK="1"/>
+         <index name="pk_tenant_tutorial" unique="true">
+            <column ascending="true" name="tenant_id"/>
          </index>
       </table>
       <table name="tenant_usage" remarks="Rolling notification counters per (tenant, channel, period), incremented on every accepted send whether made with an API key or from the Notify UI. YEAR (and DAY) rows are retained as usage history; MINUTE rows are prunable." schema="notify" type="TABLE">

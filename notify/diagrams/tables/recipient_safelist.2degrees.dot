@@ -38,6 +38,7 @@ digraph "twoDegreesRelationshipsDiagram" {
   "tenant_request":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=crowodot];
   "tenant_settings":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=teeodot];
   "tenant_sms_number":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=crowodot];
+  "tenant_tutorial":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=teeodot];
   "tenant_usage":"elipses":w -> "notification_channel_code":"channel_code":e [arrowhead=none dir=back arrowtail=crowodot];
   "tenant_usage":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=crowodot];
   "webhook_config":"elipses":w -> "tenant":"id":e [arrowhead=none dir=back arrowtail=crowodot];
@@ -251,7 +252,7 @@ digraph "twoDegreesRelationshipsDiagram" {
       <TR><TD PORT="slug" COLSPAN="3" BGCOLOR="#ffffff" ALIGN="LEFT"><TABLE BORDER="0" CELLSPACING="0" ALIGN="LEFT"><TR ALIGN="LEFT"><TD ALIGN="LEFT" FIXEDSIZE="TRUE" WIDTH="15" HEIGHT="16"></TD><TD ALIGN="LEFT" FIXEDSIZE="TRUE" WIDTH="108" HEIGHT="16">slug</TD></TR></TABLE></TD></TR>
       <TR><TD PORT="status" COLSPAN="3" BGCOLOR="#ffffff" ALIGN="LEFT"><TABLE BORDER="0" CELLSPACING="0" ALIGN="LEFT"><TR ALIGN="LEFT"><TD ALIGN="LEFT" FIXEDSIZE="TRUE" WIDTH="15" HEIGHT="16"><IMG SRC="../../images/foreignKeys.png"/></TD><TD ALIGN="LEFT" FIXEDSIZE="TRUE" WIDTH="108" HEIGHT="16">status</TD></TR></TABLE></TD></TR>
       <TR><TD PORT="elipses" COLSPAN="3" ALIGN="LEFT">...</TD></TR>
-      <TR><TD ALIGN="LEFT" BGCOLOR="#ffffff">&lt; 1</TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">  </TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">16 &gt;</TD></TR>
+      <TR><TD ALIGN="LEFT" BGCOLOR="#ffffff">&lt; 1</TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">  </TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">17 &gt;</TD></TR>
     </TABLE>>
     URL="tenant.html"
     target="_top"
@@ -333,6 +334,17 @@ digraph "twoDegreesRelationshipsDiagram" {
     URL="tenant_status_code.html"
     target="_top"
     tooltip="tenant_status_code"
+  ];
+  "tenant_tutorial" [
+   label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" BGCOLOR="#ffffff">
+      <TR><TD COLSPAN="3"  BGCOLOR="#f5f5f5"><TABLE BORDER="0" CELLSPACING="0"><TR><TD ALIGN="LEFT" FIXEDSIZE="TRUE" WIDTH="91" HEIGHT="16"><B>tenant_tutorial</B></TD><TD ALIGN="RIGHT">[table]</TD></TR></TABLE></TD></TR>
+      <TR><TD PORT="elipses" COLSPAN="3" ALIGN="LEFT">...</TD></TR>
+      <TR><TD ALIGN="LEFT" BGCOLOR="#ffffff">&lt; 1</TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">  </TD><TD ALIGN="RIGHT" BGCOLOR="#ffffff">  </TD></TR>
+    </TABLE>>
+    URL="tenant_tutorial.html"
+    target="_top"
+    tooltip="tenant_tutorial"
   ];
   "tenant_usage" [
    label=<
