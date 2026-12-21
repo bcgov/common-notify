@@ -257,6 +257,7 @@ describe('Sidebar', () => {
         ['Overview', '/admin'],
         ['System', '/admin/monitoring'],
         ['Notifications', '/admin/notifications'],
+        ['Tenant usage', '/admin/usage'],
       ])
       expect(linksIn('Manage')).toEqual([
         ['Tenants', '/admin/tenants'],
@@ -285,7 +286,7 @@ describe('Sidebar', () => {
       )
     })
 
-    it.each(['/admin', '/admin/tenants'])('opens on its own on %s', (pathname) => {
+    it.each(['/admin', '/admin/tenants', '/admin/usage'])('opens on its own on %s', (pathname) => {
       location.pathname = pathname
       renderSidebar()
 
