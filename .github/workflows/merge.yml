@@ -87,6 +87,10 @@ jobs:
     concurrency:
       group: gateway-config-apply
       cancel-in-progress: false # Queue instead of canceling
+      # cancel-in-progress alone still leaves the default queue: single, which keeps
+      # only ONE pending run per group - so a third concurrent merge had its gateway
+      # job evicted with no failure signal (observed on 3523d033, CCP-6822).
+      queue: max
     steps:
       - uses: actions/checkout@v7
       - name: Generate DEV gateway configuration
@@ -183,6 +187,10 @@ jobs:
     concurrency:
       group: gateway-config-apply
       cancel-in-progress: false # Queue instead of canceling
+      # cancel-in-progress alone still leaves the default queue: single, which keeps
+      # only ONE pending run per group - so a third concurrent merge had its gateway
+      # job evicted with no failure signal (observed on 3523d033, CCP-6822).
+      queue: max
     steps:
       - uses: actions/checkout@v7
       - name: Generate TEST gateway configuration
@@ -257,6 +265,10 @@ jobs:
     concurrency:
       group: gateway-config-apply
       cancel-in-progress: false # Queue instead of canceling
+      # cancel-in-progress alone still leaves the default queue: single, which keeps
+      # only ONE pending run per group - so a third concurrent merge had its gateway
+      # job evicted with no failure signal (observed on 3523d033, CCP-6822).
+      queue: max
     steps:
       - uses: actions/checkout@v7
       - name: Generate PROD gateway configuration
