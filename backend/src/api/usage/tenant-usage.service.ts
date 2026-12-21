@@ -52,6 +52,9 @@ const DEFAULT_FISCAL_DAY = 1
  */
 export const adminUsageListQueryConfig: QueryableFieldsConfig = {
   sortableFields: {
+    tenantName: 'sort_name',
+    ministryName: 'sort_ministry',
+    description: 'sort_description',
     failedLast30Days: 'sort_failed',
     usedToday: 'sort_daily',
     usedThisYear: 'sort_annual',
@@ -69,6 +72,9 @@ const ALL_CHANNELS: string[] = Object.values(NotificationChannel)
  * (:sortChannels), keyed by sort field. Each matches the figure its column shows.
  */
 const TENANT_SORTS: Record<string, string> = {
+  tenantName: "LOWER(NULLIF(BTRIM(t.name), ''))",
+  ministryName: "LOWER(NULLIF(BTRIM(t.ministry_name), ''))",
+  description: "LOWER(NULLIF(BTRIM(t.description), ''))",
   failedLast30Days: `(SELECT COUNT(*)
       FROM notify.notification_request_detail d
       JOIN notify.notification_request r ON r.id = d.notification_request_id
@@ -97,7 +103,15 @@ export function channelsInScope(filters: ListQueryFilter[]): string[] {
 
 type TenantRef = Pick<
   Tenant,
-  'id' | 'name' | 'status' | 'disabledReason' | 'disabledAt' | 'disabledBy' | 'disabledByName'
+  | 'id'
+  | 'name'
+  | 'ministryName'
+  | 'description'
+  | 'status'
+  | 'disabledReason'
+  | 'disabledAt'
+  | 'disabledBy'
+  | 'disabledByName'
 >
 
 interface LimitRow {
@@ -415,7 +429,12 @@ export class TenantUsageService {
     if (sorts.length === 0) return
     for (const { field, direction } of sorts) {
       const alias = adminUsageListQueryConfig.sortableFields[field]
-      qb.addSelect(TENANT_SORTS[field], alias).addOrderBy(alias, direction)
+      qb.addSelect(TENANT_SORTS[field], alias)
+      if (field === 'tenantName' || field === 'ministryName' || field === 'description') {
+        qb.addOrderBy(alias, direction, 'NULLS LAST')
+      } else {
+        qb.addOrderBy(alias, direction)
+      }
     }
     qb.setParameters({
       sortChannels: channels,
@@ -859,6 +878,8 @@ function toUsageRow(
   return {
     tenantId: tenant.id,
     tenantName: tenant.name,
+    ministryName: tenant.ministryName ?? null,
+    description: tenant.description ?? null,
     sendingEnabled: tenant.status !== TENANT_DISABLED,
     disabledReason: tenant.disabledReason ?? null,
     disabledAt: tenant.disabledAt ? new Date(tenant.disabledAt).toISOString() : null,

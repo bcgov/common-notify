@@ -41,6 +41,20 @@ describe('SmsSendPacer', () => {
     )
   })
 
+  it('reserves one slot per message part, and lets a longer message wait longer', async () => {
+    redisEval.mockResolvedValue(0)
+
+    await pacer(1).waitForSlot('+15551234567', 4)
+
+    expect(redisEval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      smsPaceKey('+15551234567'),
+      5000,
+      120_000,
+    )
+  })
+
   it('waits until the reserved slot', async () => {
     redisEval.mockResolvedValue(60)
     const started = Date.now()

@@ -1,4 +1,4 @@
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { LinkProps } from '@tanstack/react-router'
 import { Button } from '@bcgov/design-system-react-components'
@@ -25,6 +25,8 @@ interface NoDataCardPressAction {
 type NoDataCardProps = {
   title: string
   message: string
+  /** Defaults to a dashboard icon. */
+  icon?: ReactNode
 } & (
   | NoDataCardAction
   | NoDataCardPressAction
@@ -56,6 +58,7 @@ const NoDataCardActionButton: FC<NoDataCardAction> = ({
 const NoDataCard: FC<NoDataCardProps> = ({
   title,
   message,
+  icon,
   actionLabel,
   actionTo,
   onAction,
@@ -63,7 +66,7 @@ const NoDataCard: FC<NoDataCardProps> = ({
 }) => (
   <div className="no-data-card">
     <span className="no-data-card__icon" aria-hidden="true">
-      <DashboardOutlined />
+      {icon ?? <DashboardOutlined />}
     </span>
     <p className="no-data-card__title">{title}</p>
     <p className="no-data-card__message">{message}</p>
