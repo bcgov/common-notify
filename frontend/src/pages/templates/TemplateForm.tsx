@@ -13,7 +13,8 @@ import { NotificationChannel, TemplateEngine } from '@/api/templates.api'
 import { showErrorToast } from '@/redux/utils/toastUtils'
 import TemplatePreviewModal from './TemplatePreviewModal'
 import TemplateFormActions from './TemplateFormActions'
-import SmsSegmentEstimate from './SmsSegmentEstimate'
+import SmsSegmentEstimate, { SMS_TEMPLATE_CHARACTER_LIMIT } from './SmsSegmentEstimate'
+import { segmentSms } from '@/utils/smsSegments'
 import useAutoGrowingTextArea from '@/hooks/useAutoGrowingTextArea'
 import '@/scss/components/templates.scss'
 
@@ -154,6 +155,13 @@ const TemplateForm: FC<TemplateFormProps> = ({
     subject: '',
     body: '',
   })
+
+  const smsCharacterCount = segmentSms(formData.body).characters
+  const smsLengthWarning =
+    formData.channelCode === NotificationChannel.SMS &&
+    smsCharacterCount > SMS_TEMPLATE_CHARACTER_LIMIT
+      ? `${smsCharacterCount.toLocaleString('en-CA')}/${SMS_TEMPLATE_CHARACTER_LIMIT.toLocaleString('en-CA')} (excluding variable values) Exceeds and might not be sent.`
+      : ''
 
   const isSaveDisabled = saving || (mode === 'create' && !formData.name.trim())
   const templateBodyPlaceholder =
@@ -320,18 +328,27 @@ const TemplateForm: FC<TemplateFormProps> = ({
             >
               <RequiredLabel text="Template body" />
             </label>
+            {formData.channelCode === NotificationChannel.SMS && (
+              <p className="template-form__sms-estimate-note">
+                Tip: Include opt-out instructions such as “Reply STOP to unsubscribe.”
+              </p>
+            )}
             <textarea
               ref={bodyTextareaRef}
               aria-label="Template body (required)"
               id="body"
+              aria-invalid={!!(formErrors.body || smsLengthWarning)}
+              aria-describedby={formErrors.body || smsLengthWarning ? 'body-error' : undefined}
               placeholder={templateBodyPlaceholder}
-              className={`form-control template-form__textarea${formErrors.body ? ' is-invalid' : ''}`}
+              className={`form-control template-form__textarea${formErrors.body || smsLengthWarning ? ' is-invalid' : ''}`}
               value={formData.body}
               readOnly={isReadOnly}
               onChange={(e) => handleBodyChange(e.target.value)}
             />
-            {formErrors.body && (
-              <span className="bcds-react-aria-TextField--Error">{formErrors.body}</span>
+            {(formErrors.body || smsLengthWarning) && (
+              <span id="body-error" className="bcds-react-aria-TextField--Error" aria-live="polite">
+                {formErrors.body || smsLengthWarning}
+              </span>
             )}
             {formData.channelCode === NotificationChannel.SMS && (
               <SmsSegmentEstimate body={formData.body} />
