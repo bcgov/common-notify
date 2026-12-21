@@ -35,7 +35,10 @@ jobs:
           oc_namespace: ${{ secrets.OC_DEV_NAMESPACE }}
           oc_token: ${{ secrets.OC_DEV_TOKEN }}
           oc_server: https://api.silver.devops.gov.bc.ca:6443
-          values_file: charts/crunchy/values.yml
+          # DEV namespace, so DEV values: the base file asks for walStorage 2Gi while
+          # DEV's pgwal PVC is 6Gi, and a PVC cannot shrink - so every PR close reset the
+          # PostgresCluster to 2Gi and the operator retried forever.
+          values_file: charts/crunchy/values-dev.yml
 
   cleanup_overrides:
     name: Delete PR Override Secret
