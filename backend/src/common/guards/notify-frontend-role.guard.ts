@@ -177,6 +177,8 @@ export class NotifyFrontendRoleGuard extends AuthGuard('jwt') {
             )
             throw new ForbiddenException('User does not have required CSTAR role')
           }
+          // For handlers whose behaviour also varies by role
+          request.cstarRoles = userRoles
         } catch (error) {
           if (error instanceof ForbiddenException) {
             throw error

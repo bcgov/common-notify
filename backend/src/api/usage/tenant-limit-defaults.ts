@@ -21,7 +21,7 @@ const DEFAULT_LIMITS: Array<{
   },
   {
     channelCode: NotificationChannel.SMS,
-    rateLimitPerMinute: 1000,
+    rateLimitPerMinute: 100,
     dailyLimit: 10000,
     annualLimit: 100000,
   },

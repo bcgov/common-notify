@@ -157,6 +157,21 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument()
   })
 
+  it('shows the Get Started link for users with a CSTAR role', () => {
+    renderSidebar(null, ['NOTIFY_VIEWER'])
+
+    expect(screen.getByRole('link', { name: /get started/i })).toHaveAttribute(
+      'href',
+      '/get-started',
+    )
+  })
+
+  it('hides the Get Started link for users with no CSTAR role', () => {
+    renderSidebar()
+
+    expect(screen.queryByRole('link', { name: /get started/i })).not.toBeInTheDocument()
+  })
+
   it('shows the batch send link when the bulk notifications flag is on', () => {
     renderSidebar(null, ['NOTIFY_OPERATIONS_ADMIN'], { bulk_notifications: true })
 
@@ -242,6 +257,7 @@ describe('Sidebar', () => {
         ['Overview', '/admin'],
         ['System', '/admin/monitoring'],
         ['Notifications', '/admin/notifications'],
+        ['Tenant usage', '/admin/usage'],
       ])
       expect(linksIn('Manage')).toEqual([
         ['Tenants', '/admin/tenants'],
@@ -270,7 +286,7 @@ describe('Sidebar', () => {
       )
     })
 
-    it.each(['/admin', '/admin/tenants'])('opens on its own on %s', (pathname) => {
+    it.each(['/admin', '/admin/tenants', '/admin/usage'])('opens on its own on %s', (pathname) => {
       location.pathname = pathname
       renderSidebar()
 
@@ -307,6 +323,57 @@ describe('Sidebar', () => {
     renderSidebar(mockUser)
 
     expect(screen.getByText('Test User')).toBeInTheDocument()
+  })
+
+  describe('roles', () => {
+    it('shows a single role under a "Role" heading with the Notify label', () => {
+      renderSidebar(mockUser, ['NOTIFY_VIEWER'])
+
+      expect(screen.getByText('Role')).toBeInTheDocument()
+      expect(screen.getByText('Notify Viewer')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'About the Notify Viewer role' })).toBeVisible()
+    })
+
+    it('shows every role on its own line, highest privilege first, under "Roles"', () => {
+      renderSidebar(mockUser, [
+        'NOTIFY_VIEWER',
+        'NOTIFY_OPERATIONS_ADMIN',
+        'NOTIFY_TEMPLATE_EDITOR',
+      ])
+
+      expect(screen.getByText('Roles')).toBeInTheDocument()
+      expect(
+        screen
+          .getAllByRole('button', { name: /^About the .* role$/ })
+          .map((b) => b.getAttribute('aria-label')),
+      ).toEqual([
+        'About the Notify Operations Admin role',
+        'About the Notify Template Editor role',
+        'About the Notify Viewer role',
+      ])
+    })
+
+    it('ignores role names it does not recognise', () => {
+      renderSidebar(mockUser, ['NOTIFY_VIEWER', 'SOMETHING_ELSE'])
+
+      expect(screen.getByText('Role')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /^About the .* role$/ })).toHaveLength(1)
+    })
+
+    it('shows no role section when the user has no roles', () => {
+      renderSidebar(mockUser)
+
+      expect(screen.queryByText('Role')).not.toBeInTheDocument()
+      expect(screen.queryByText('Roles')).not.toBeInTheDocument()
+    })
+
+    it('hides the roles when the sidebar is collapsed', async () => {
+      renderSidebar(mockUser, ['NOTIFY_VIEWER'])
+
+      await userEvent.click(screen.getByRole('button', { name: /collapse sidebar/i }))
+
+      expect(screen.queryByText('Notify Viewer')).not.toBeInTheDocument()
+    })
   })
 
   it('does not render user section when no user is logged in', () => {

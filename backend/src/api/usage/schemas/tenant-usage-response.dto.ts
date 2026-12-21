@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger'
+import { IsOptional, IsString } from 'class-validator'
 import { PaginatedResponse } from '../../../common/schemas/paginated-response'
 
 /**
@@ -56,6 +57,16 @@ export class AdminTenantUsageRowDto {
 
   @ApiProperty({ description: 'Tenant name', example: 'Ministry of Example' })
   tenantName: string
+
+  @ApiProperty({ description: 'Ministry name', nullable: true, type: String })
+  @IsOptional()
+  @IsString()
+  ministryName: string | null
+
+  @ApiProperty({ description: 'Tenant description', nullable: true, type: String })
+  @IsOptional()
+  @IsString()
+  description: string | null
 
   @ApiProperty({ description: 'Notification channel', example: 'EMAIL' })
   channel: string

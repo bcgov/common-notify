@@ -74,6 +74,11 @@ $page-narrow-width: 572px; // Single-column form pages (template create/edit)
   gap: $page-block-gap;
 }
 
+// The Homepage's Notification Status section
+.page__section--status {
+  gap: $spacing-md;
+}
+
 // Content under a section heading, at the tighter within-section rhythm
 .page__section-body {
   display: flex;
