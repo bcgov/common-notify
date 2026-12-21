@@ -7,6 +7,7 @@ import { useAppSelector } from '@/redux/hooks'
 import UserService from '@/service/user-service'
 import { useCstarRoles, ROLE_PRIORITY } from '@/hooks/useCstarRoles'
 import { useDashboardAccess } from '@/hooks/useDashboardAccess'
+import { useMcpConsoleAccess } from '@/hooks/useMcpConsoleAccess'
 import { useBulkNotificationsAccess } from '@/hooks/useBulkNotificationsAccess'
 import { useFeatureFlag } from '@/config/featureFlags/useFeatureFlag'
 import { SsoRole } from '@/enum/sso-role.enum'
@@ -92,6 +93,7 @@ const adminItems = {
         { label: 'Tenant Requests', to: '/admin/tenant-requests' },
         { label: 'SMS Numbers', to: '/admin/sms-numbers' },
         { label: 'Feature Flags', to: '/admin/feature-flags' },
+        { label: 'MCP Servers', to: '/admin/mcp-servers' },
       ],
     },
   ],
@@ -159,6 +161,7 @@ const Sidebar: FC = () => {
   const { canAccess: canDashboard } = useDashboardAccess()
   // Events are behind a feature flag; hide the nav item until it is enabled for the tenant
   const eventsEnabled = useFeatureFlag('events', selectedTenant?.id)
+  const { canAccess: mcpEnabled } = useMcpConsoleAccess()
 
   const handleLogout = () => {
     UserService.doLogout()
@@ -256,7 +259,13 @@ const Sidebar: FC = () => {
             {adminExpanded && !collapsed && (
               <div id={adminMenuId} className="sidebar__submenu">
                 {adminItems.groups.map((group) => (
-                  <SidebarNavGroup key={group.label} label={group.label} links={group.links} />
+                  <SidebarNavGroup
+                    key={group.label}
+                    label={group.label}
+                    links={group.links.filter(
+                      (link) => link.to !== '/admin/mcp-servers' || mcpEnabled,
+                    )}
+                  />
                 ))}
               </div>
             )}
