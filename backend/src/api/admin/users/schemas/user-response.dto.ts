@@ -43,19 +43,14 @@ export class UserResponseDto {
 }
 
 /**
- * A single entry in the user directory list.
+ * A single entry in the user directory: one member of the caller's selected tenant.
  *
- * Deliberately minimal: the list is readable by any authenticated user and is used only to
- * resolve a record's created_by/updated_by id to a name for display. It must not leak
- * contact details (email, username) or the full IDP identity of every Notify user across
- * every tenant. See SEC-6 in docs/security-findings-jira.md.
+ * Deliberately minimal: it must not leak contact details (email, username). Members come
+ * from CSTAR, so only tenants the caller belongs to can be listed.
  */
 export class UserDirectoryEntryDto {
-  @ApiProperty({ description: 'Internal UUID for this user' })
-  id: string
-
   @ApiProperty({
-    description: 'External ID from identity provider (matches created_by/updated_by)',
+    description: 'SSO user ID (IDIR or BCeID GUID) from CSTAR; matches created_by/updated_by',
   })
   externalId: string
 

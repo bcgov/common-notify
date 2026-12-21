@@ -56,7 +56,7 @@ function setup(overrides = {}, roles = ['NOTIFY_OPERATIONS_ADMIN']) {
     usage: usageState,
     adminTenants: { notifyOptions: tenantOptions, notifyOptionsRequested: true },
     tenant: { selectedTenant: { id: 'tenant' } },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
   }
   return render(<AdminUsage />)
 }

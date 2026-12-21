@@ -15,8 +15,6 @@ export interface UserResponse {
   updatedAt: string
   updatedBy: string
   isDeleted: boolean
-  /** User's roles in the selected tenant from CSTAR */
-  cstarRoles?: string[]
 }
 
 /**
@@ -30,9 +28,18 @@ export interface UpsertUserResponse {
 }
 
 /**
+ * A member of the selected tenant, from CSTAR
+ */
+export interface UserDirectoryEntry {
+  /** SSO user ID */
+  externalId: string
+  displayName: string
+}
+
+/**
  * Response from get all users endpoint
  */
 export interface GetAllUsersResponse {
-  users: UserResponse[]
+  users: UserDirectoryEntry[]
   count: number
 }

@@ -126,7 +126,8 @@ function makeStore(
     preloadedState: {
       tenant: { selectedTenant, showTenantModal: false },
       user: {
-        current: { cstarRoles } as any,
+        current: null,
+        cstarRoles,
         isLoading: false,
         rolesLoading: false,
         rolesTenantId: null,

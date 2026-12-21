@@ -47,7 +47,8 @@ function renderRoute({
     },
     preloadedState: {
       user: {
-        current: { cstarRoles: roles } as never,
+        current: null,
+        cstarRoles: roles,
         isLoading: false,
         rolesLoading: false,
         rolesTenantId,
