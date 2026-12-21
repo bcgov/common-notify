@@ -1854,6 +1854,28 @@ describe('EventsService', () => {
       expect(save).not.toHaveBeenCalled()
     })
 
+    it('only switches the channel off when the other fields are null lists', async () => {
+      const deactivate = vi.spyOn(service, 'deactivateEmailChannel').mockResolvedValue({} as any)
+
+      await service.patchEmailChannelSetting(
+        tenantId,
+        eventId,
+        {
+          active: false,
+          to: null,
+          cc: null,
+          bcc: null,
+          cstarGroupIdsTo: null,
+          cstarGroupIdsCc: null,
+          cstarGroupIdsBcc: null,
+        } as any,
+        'user',
+      )
+
+      expect(deactivate).toHaveBeenCalledWith(tenantId, eventId, 'user')
+      expect(save).not.toHaveBeenCalled()
+    })
+
     it('saves in full when switching off comes with other changes', async () => {
       const deactivate = vi.spyOn(service, 'deactivateEmailChannel')
       mockEventRepository.findOne.mockResolvedValueOnce(buildEvent([storedEmail()]))
@@ -1905,6 +1927,20 @@ describe('EventsService', () => {
       const deactivate = vi.spyOn(service, 'deactivateSmsChannel').mockResolvedValue({} as any)
 
       await service.patchSmsChannelSetting(tenantId, eventId, { active: false }, 'user')
+
+      expect(deactivate).toHaveBeenCalledWith(tenantId, eventId, 'user')
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it('only switches the channel off when the recipient list is null', async () => {
+      const deactivate = vi.spyOn(service, 'deactivateSmsChannel').mockResolvedValue({} as any)
+
+      await service.patchSmsChannelSetting(
+        tenantId,
+        eventId,
+        { active: false, to: null } as any,
+        'user',
+      )
 
       expect(deactivate).toHaveBeenCalledWith(tenantId, eventId, 'user')
       expect(save).not.toHaveBeenCalled()

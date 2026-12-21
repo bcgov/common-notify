@@ -121,14 +121,28 @@ function valueOr<T>(patched: T | undefined, stored: T): T {
   return patched === undefined ? stored : patched
 }
 
+/** Patch fields where null means omitted, as the merge treats them. */
+const LIST_FIELDS = new Set([
+  'to',
+  'cc',
+  'bcc',
+  'cstarGroupIdsTo',
+  'cstarGroupIdsCc',
+  'cstarGroupIdsBcc',
+])
+
 /**
  * A patch that does nothing but switch the channel off. It needs none of a full save's checks,
  * so a stale stored template or an unreachable CSTAR cannot stop a channel being turned off.
+ * A null list counts as omitted, since the merge keeps the stored list for it.
  */
 function onlySwitchesOff(patch: { active?: boolean }): boolean {
   return (
     patch.active === false &&
-    Object.entries(patch).every(([key, value]) => key === 'active' || value === undefined)
+    Object.entries(patch).every(
+      ([key, value]) =>
+        key === 'active' || value === undefined || (value === null && LIST_FIELDS.has(key)),
+    )
   )
 }
 
