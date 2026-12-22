@@ -199,4 +199,18 @@ describe('SmsSegmentService with the tenant name', () => {
 
     expect(await service.countSegmentsPerRecipient('tenant-1', literal)).toBe(1)
   })
+
+  it('bills a body with a dash as plain text, as it is sent', async () => {
+    tenantSettings.getSmsSenderName.mockResolvedValue(null)
+    // 460 characters with one en dash: 7 Unicode segments as written, 4 plain-text ones as sent.
+    const dashed = {
+      sms: {
+        recipients: { to: ['+15551234567'] },
+        content: { body: `${'a'.repeat(229)}–${'b'.repeat(230)}` },
+      },
+    } as unknown as NotifySimpleRequest
+
+    expect(await service.countSegmentsPerRecipient('tenant-1', dashed)).toBe(4)
+    expect(await service.countMergeSegments('tenant-1', dashed, [{}, {}])).toBe(8)
+  })
 })

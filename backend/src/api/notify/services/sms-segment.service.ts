@@ -3,7 +3,7 @@ import { TemplatesRepository } from '../../templates/templates.repository'
 import { TemplatesService } from '../../templates/templates.service'
 import { InlineRenderingService } from '../../../services/rendering/inline-rendering.service'
 import { countSmsSegments } from '../../../common/utils/sms-segments'
-import { withSmsSenderName } from '../../../common/utils/sms-sender-name'
+import { smsBodyAsSent } from '../../../common/utils/sms-body'
 import { TenantSettingsService } from '../../tenant-settings/tenant-settings.service'
 import { describeError } from '../../../common/utils/describe-error'
 import { applyGcNotifyMergeRendering } from '../../../queue/merge-batch-builder'
@@ -47,7 +47,7 @@ export class SmsSegmentService {
       this.bodyRenderer(tenantId, request),
       this.senderName(tenantId),
     ])
-    return countSmsSegments(withSmsSenderName(await render({}), senderName))
+    return countSmsSegments(smsBodyAsSent(await render({}), senderName))
   }
 
   /**
@@ -70,7 +70,7 @@ export class SmsSegmentService {
     ])
     const bodies = await Promise.all(rowParams.map((params) => render(params)))
     return bodies.reduce(
-      (total, body) => total + countSmsSegments(withSmsSenderName(body, senderName)),
+      (total, body) => total + countSmsSegments(smsBodyAsSent(body, senderName)),
       0,
     )
   }
