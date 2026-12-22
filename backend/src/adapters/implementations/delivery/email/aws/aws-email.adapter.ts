@@ -1,4 +1,10 @@
-import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common'
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SESv2Client, SendEmailCommand, type Attachment, type Body } from '@aws-sdk/client-sesv2'
 import { transientFromProviderError } from '../../../../delivery-errors'
@@ -6,13 +12,16 @@ import { describeError } from '../../../../../common/utils/describe-error'
 import { toEmailHtml } from '../../../../../services/rendering/email-body-html'
 import { IEmailTransport, SendEmailOptions, SendEmailResult } from '../../../../interfaces'
 import { mountedAccessKeyProvider } from '../../sms/aws/aws-sms-credentials'
+import { AwsPacedRetryStrategy } from '../../aws-paced-retry-strategy'
+import { EmailSendPacer } from '../email-send-pacer'
 
 /** SES rejects a message with more than 50 recipients across To, Cc and Bcc. */
 export const SES_MAX_RECIPIENTS = 50
 
 /**
  * SES answers in well under a second; without a deadline a connection that never answers holds
- * a worker slot indefinitely. The SDK retries a timeout, as it does throttling and 5xx.
+ * a worker slot indefinitely. The SDK retries a timeout and 5xx; throttling comes back at once,
+ * to be retried through the pacer.
  */
 const REQUEST_TIMEOUT_MS = 30_000
 const CONNECTION_TIMEOUT_MS = 5_000
@@ -101,7 +110,10 @@ export class AwsEmailTransport implements IEmailTransport {
   private readonly logger = new Logger(AwsEmailTransport.name)
   private readonly client: SESv2Client | null = null
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly pacer?: EmailSendPacer,
+  ) {
     // The key rotates every two days, so it is read from the mounted Secret files rather than
     // from environment variables, which a running pod never sees change.
     const credentialsDir = this.configService.get<string>('awsEmail.credentialsDir')
@@ -109,6 +121,7 @@ export class AwsEmailTransport implements IEmailTransport {
       this.client = new SESv2Client({
         region: this.configService.get<string>('awsEmail.region'),
         credentials: mountedAccessKeyProvider(credentialsDir),
+        retryStrategy: new AwsPacedRetryStrategy(),
         requestHandler: {
           requestTimeout: REQUEST_TIMEOUT_MS,
           connectionTimeout: CONNECTION_TIMEOUT_MS,
@@ -155,6 +168,8 @@ export class AwsEmailTransport implements IEmailTransport {
     })
 
     try {
+      // SES's send rate counts every recipient, Cc and Bcc included.
+      await this.pacer?.waitForSlot(message.to.length + message.cc.length + message.bcc.length)
       const response = await this.client.send(command)
       return { messageId: response.MessageId, providerResponse: response.MessageId }
     } catch (error) {

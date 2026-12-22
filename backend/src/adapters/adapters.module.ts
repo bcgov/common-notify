@@ -10,6 +10,7 @@ import { AcsSmsTransport } from './implementations/delivery/sms/acs/acs-sms.adap
 import { AwsSmsTransport } from './implementations/delivery/sms/aws/aws-sms.adapter'
 import { SmsCircuitBreaker } from './implementations/delivery/sms/sms-circuit-breaker'
 import { SmsSendPacer } from './implementations/delivery/sms/sms-send-pacer'
+import { EmailSendPacer } from './implementations/delivery/email/email-send-pacer'
 import {
   EMAIL_ADAPTER,
   EMAIL_ADAPTER_MAP,
@@ -64,6 +65,7 @@ export class AdaptersModule {
         SmsCircuitBreaker,
         EmailCircuitBreaker,
         SmsSendPacer,
+        EmailSendPacer,
         {
           provide: EMAIL_ADAPTER_MAP,
           useFactory: (

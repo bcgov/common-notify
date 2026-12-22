@@ -187,6 +187,10 @@ export default function configuration() {
       region: process.env.AWS_REGION || 'ca-central-1',
       credentialsDir: process.env.AWS_EMAIL_CREDENTIALS_DIR,
       from: defaultEmailFrom,
+      // This environment's share of the SES account's maximum send rate, in recipients per
+      // second; 0 sends unpaced. DEV, TEST and PROD share one account, so their shares must not
+      // add up to more than the account's rate.
+      sendsPerSecond: Number.parseInt(process.env.AWS_EMAIL_SENDS_PER_SECOND || '1', 10),
     },
 
     // Delivery Adapter Selection

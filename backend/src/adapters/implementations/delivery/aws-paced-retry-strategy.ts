@@ -23,11 +23,12 @@ const tokenFor = (retryCount: number): RetryToken => ({
 })
 
 /**
- * The SDK's standard retry, minus throttling. A throttled send is handed straight back so it is
- * retried through SmsSendPacer: an SDK retry fires on its own timer, takes the number's next send
- * slot from under a paced send, and gets that one throttled too.
+ * The SDK's standard retry, minus throttling, for an AWS client whose sends go through a
+ * SendPacer. A throttled send is handed straight back so it is retried through the pacer: an SDK
+ * retry fires on its own timer, takes the next send slot from under a paced send, and gets that
+ * one throttled too. Every AWS SDK v3 client takes the same retry strategy type.
  */
-export class AwsSmsRetryStrategy implements RetryStrategyV2 {
+export class AwsPacedRetryStrategy implements RetryStrategyV2 {
   acquireInitialRetryToken(): Promise<RetryToken> {
     return Promise.resolve(tokenFor(0))
   }

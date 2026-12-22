@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { AwsSmsRetryStrategy } from './aws-sms-retry'
+import { AwsPacedRetryStrategy } from './aws-paced-retry-strategy'
 
 type ErrorType = 'THROTTLING' | 'TRANSIENT' | 'SERVER_ERROR' | 'CLIENT_ERROR'
 
-describe('AwsSmsRetryStrategy', () => {
-  const strategy = new AwsSmsRetryStrategy()
+describe('AwsPacedRetryStrategy', () => {
+  const strategy = new AwsPacedRetryStrategy()
   const refresh = async (errorType: ErrorType, retryCount = 0) =>
     strategy.refreshRetryTokenForRetry(
       { getRetryCount: () => retryCount, getRetryDelay: () => 0 },

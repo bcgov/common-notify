@@ -16,6 +16,7 @@ import { AcsSmsTransport } from '../../src/adapters/implementations/delivery/sms
 import { AwsSmsTransport } from '../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
 import { SmsCircuitBreaker } from '../../src/adapters/implementations/delivery/sms/sms-circuit-breaker'
 import { SmsSendPacer } from '../../src/adapters/implementations/delivery/sms/sms-send-pacer'
+import { EmailSendPacer } from '../../src/adapters/implementations/delivery/email/email-send-pacer'
 
 describe('AdaptersModule', () => {
   it('forRoot returns dynamic module with all adapters and maps', () => {
@@ -23,10 +24,11 @@ describe('AdaptersModule', () => {
 
     expect(dynamic.module).toBe(AdaptersModule)
     expect(dynamic.global).toBe(true)
-    expect(dynamic.providers).toHaveLength(16)
+    expect(dynamic.providers).toHaveLength(17)
     expect(dynamic.providers).toContain(SmsCircuitBreaker)
     expect(dynamic.providers).toContain(EmailCircuitBreaker)
     expect(dynamic.providers).toContain(SmsSendPacer)
+    expect(dynamic.providers).toContain(EmailSendPacer)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER)
     expect(dynamic.exports).toContain(SMS_ADAPTER)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER_MAP)

@@ -10,3 +10,5 @@ export const EMAIL_CIRCUIT_KEY = redisKey('email:circuit')
 export const SMS_CIRCUIT_KEY = redisKey('sms:circuit')
 /** A sending number's next free send slot; see SmsSendPacer. */
 export const smsPaceKey = (from: string) => redisKey(`sms:pace:${from}`)
+/** The SES account's next free send slot; see EmailSendPacer. */
+export const EMAIL_PACE_KEY = redisKey('email:pace')
