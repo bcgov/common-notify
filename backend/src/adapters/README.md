@@ -59,12 +59,12 @@ export class MyService {
 
 ## Available delivery adapters
 
-| Name         | Type  | Description                                       |
-| ------------ | ----- | ------------------------------------------------- |
+| Name         | Type  | Description                                                     |
+| ------------ | ----- | --------------------------------------------------------------- |
 | `aws`        | Email | Amazon SES (`sesv2`), key read from `AWS_EMAIL_CREDENTIALS_DIR` |
-| `ches`       | Email | CHES (Common Hosted Email Service) REST API       |
-| `nodemailer` | Email | SMTP via Nodemailer (e.g. Mailpit for local dev)  |
-| `twilio`     | SMS   | Twilio API (logs only when credentials are unset) |
+| `ches`       | Email | CHES (Common Hosted Email Service) REST API                     |
+| `nodemailer` | Email | SMTP via Nodemailer (e.g. Mailpit for local dev)                |
+| `twilio`     | SMS   | Twilio API (logs only when credentials are unset)               |
 
 **Passthrough keys** (`provider:passthrough`): Use `gc-notify:passthrough` or `ches:passthrough` to
 forward requests to the external API instead of sending via a local adapter. See

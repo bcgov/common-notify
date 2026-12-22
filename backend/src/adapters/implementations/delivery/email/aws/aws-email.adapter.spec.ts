@@ -7,6 +7,11 @@ import {
 } from '../../../../../../src/adapters/implementations/delivery/email/aws/aws-email.adapter'
 import type { SendEmailOptions } from '../../../../../../src/adapters/interfaces'
 import { TransientDeliveryError } from '../../../../../../src/adapters/delivery-errors'
+import { AwsPacedRetryStrategy } from '../../../../../../src/adapters/implementations/delivery/aws-paced-retry-strategy'
+import {
+  EmailPacingError,
+  EmailSendPacer,
+} from '../../../../../../src/adapters/implementations/delivery/email/email-send-pacer'
 
 const mockClientSend = vi.fn()
 const mockClientConfig = vi.fn()
@@ -37,6 +42,8 @@ const channel = (overrides: Record<string, unknown> = {}) =>
   }) as unknown as SendEmailOptions
 
 describe('AwsEmailTransport', () => {
+  const waitForSlot = vi.fn()
+
   async function createModule(credentialsDir?: string): Promise<AwsEmailTransport> {
     const get = vi.fn((key: string) => {
       if (key === 'awsEmail.credentialsDir') return credentialsDir
@@ -45,7 +52,11 @@ describe('AwsEmailTransport', () => {
       return undefined
     })
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AwsEmailTransport, { provide: ConfigService, useValue: { get } }],
+      providers: [
+        AwsEmailTransport,
+        { provide: ConfigService, useValue: { get } },
+        { provide: EmailSendPacer, useValue: { waitForSlot } },
+      ],
     }).compile()
     return module.get(AwsEmailTransport)
   }
@@ -55,6 +66,7 @@ describe('AwsEmailTransport', () => {
   beforeEach(() => {
     mockClientSend.mockReset()
     mockClientConfig.mockReset()
+    waitForSlot.mockReset().mockResolvedValue(undefined)
     mockClientSend.mockResolvedValue({ MessageId: 'ses-123' })
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -74,6 +86,8 @@ describe('AwsEmailTransport', () => {
     expect(mockClientConfig).toHaveBeenCalledWith({
       region: 'ca-central-1',
       credentials: expect.any(Function),
+      // Throttling is retried through the pacer, not by the SDK.
+      retryStrategy: expect.any(AwsPacedRetryStrategy),
       requestHandler: expect.objectContaining({ requestTimeout: expect.any(Number) }),
     })
   })
@@ -183,6 +197,39 @@ describe('AwsEmailTransport', () => {
 
     await expect(transport.send(channel({ recipients: { to } }))).rejects.toThrow(/exceeds/)
     expect(mockClientSend).not.toHaveBeenCalled()
+  })
+
+  it('waits for one send slot per recipient, Cc and Bcc included, before sending', async () => {
+    const transport = await configured()
+
+    await transport.send(
+      channel({
+        recipients: {
+          to: ['a@example.com', 'b@example.com'],
+          cc: ['c@example.com'],
+          bcc: ['d@example.com'],
+        },
+      }),
+    )
+
+    expect(waitForSlot).toHaveBeenCalledWith(4)
+    expect(waitForSlot.mock.invocationCallOrder[0]).toBeLessThan(
+      mockClientSend.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('leaves the work owed without calling SES when the send rate is fully booked', async () => {
+    const transport = await configured()
+    waitForSlot.mockRejectedValueOnce(new EmailPacingError())
+
+    await expect(transport.send(channel())).rejects.toBeInstanceOf(EmailPacingError)
+    expect(mockClientSend).not.toHaveBeenCalled()
+  })
+
+  it('does not pace a send it only logs', async () => {
+    await (await createModule()).send(channel())
+
+    expect(waitForSlot).not.toHaveBeenCalled()
   })
 
   it('treats throttling and SES outages as transient, so the work stays owed', async () => {
