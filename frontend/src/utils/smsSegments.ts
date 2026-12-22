@@ -14,7 +14,8 @@
  *
  * NOTE: mirrored from backend/src/common/utils/sms-segments.ts, which does the billing count at
  * send time. The two implementations must stay in step; there is no shared package between the
- * workspaces.
+ * workspaces. One difference: this segmentSms first applies normalizeSmsBody, which the backend
+ * applies to the final body instead (backend/src/common/utils/sms-body.ts).
  */
 
 export type SmsEncoding = 'GSM_7BIT' | 'UCS_2'
@@ -48,11 +49,22 @@ const GSM7_CONCATENATED = 153
 const UCS2_SINGLE = 70
 const UCS2_CONCATENATED = 67
 
+/** En dash (U+2013) and em dash (U+2014). */
+const DASHES = /[\u2013\u2014]/g
+
 /**
- * Segment a message body the way a carrier would.
+ * Replace en and em dashes with a hyphen, as the backend does before sending.
+ * NOTE: mirrored from backend/src/common/utils/sms-body.ts.
+ */
+export function normalizeSmsBody(body: string | null | undefined): string {
+  return (body ?? '').replace(DASHES, '-')
+}
+
+/**
+ * Segment a message body the way a carrier would, after the dash replacement made at send time.
  */
 export function segmentSms(body: string | null | undefined): SmsSegmentation {
-  const characters = Array.from(body ?? '')
+  const characters = Array.from(normalizeSmsBody(body))
 
   const isGsm7 = characters.every((char) => GSM7_BASIC.has(char) || GSM7_EXTENDED.has(char))
 

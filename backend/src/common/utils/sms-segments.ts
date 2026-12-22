@@ -16,6 +16,8 @@
  *
  * NOTE: mirrored in frontend/src/utils/smsSegments.ts for the template editor's live estimate.
  * The two implementations must stay in step; there is no shared package between the workspaces.
+ * One difference: the frontend's segmentSms also replaces dashes, which here is done on the final
+ * body instead (smsBodyAsSent in sms-body.ts), so this counts exactly the text it is given.
  */
 
 export type SmsEncoding = 'GSM_7BIT' | 'UCS_2'
