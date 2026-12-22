@@ -98,12 +98,15 @@ backend:
     targetPort: 3000 # this is container port where app listens on
   pdb:
     # Off for DEV/PR. A PDB is only safe once there is more than one replica:
-    # with replicaCount 1, minAvailable 1 permits zero voluntary disruptions and
-    # blocks node drains indefinitely. Enabled in values-test.yaml and
-    # values-prod.yaml, where minReplicas is 2 and 5 respectively.
+    # with replicaCount 1, minAvailable 50% permits zero voluntary disruptions
+    # and blocks node drains indefinitely. Enabled in values-test.yaml and
+    # values-prod.yaml, where minReplicas is 2 and 3 respectively.
     enabled: false
-    # Must stay strictly BELOW the replica count, or drains never complete.
-    minAvailable: 1
+    # A percentage, not a count: these components are behind an HPA, so a fixed
+    # number cannot track the replica count. 50% always leaves a majority
+    # available and always permits floor(n/2) evictions, so drains still
+    # complete at any replica count above 1 (CCP-5828).
+    minAvailable: 50%
   networkPolicy:
     enabled: true # enable NetworkPolicy to restrict traffic to backend
     # Allows traffic from the OpenShift Router, the monitoring namespace, and
@@ -173,6 +176,10 @@ backend:
     port: 3310
     #-- connection timeout in milliseconds
     timeout: 30000
+    #-- how many times a day freshclam looks for new definitions. The pod used to
+    #-- download them once at startup and never again (CCP-6249). 4 is ClamAV's
+    #-- documented courtesy ceiling for database.clamav.net; 1-50 is the valid range.
+    freshclamChecksPerDay: 4
     #-- fail closed when ClamAV is disabled or unavailable. false here covers
     #-- DEV and PR environments, which share one single-replica instance:
     #-- fail-closed there would block PR sends whenever it restarts. TEST and
@@ -292,11 +299,14 @@ frontend:
       haproxy.router.openshift.io/rate-limit-connections.rate-tcp: '500'
       haproxy.router.openshift.io/disable_cookies: 'true'
   pdb:
-    # Off for DEV/PR — with a single replica, minAvailable 1 blocks node drains.
+    # Off for DEV/PR — with a single replica, minAvailable 50% blocks node drains.
     # Enabled in values-test.yaml and values-prod.yaml.
     enabled: false
-    # Must stay strictly BELOW the replica count, or drains never complete.
-    minAvailable: 1
+    # A percentage, not a count: these components are behind an HPA, so a fixed
+    # number cannot track the replica count. 50% always leaves a majority
+    # available and always permits floor(n/2) evictions, so drains still
+    # complete at any replica count above 1 (CCP-5828).
+    minAvailable: 50%
 
   #-- Promtail sidecar configuration for log shipping to Loki
   promtail:

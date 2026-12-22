@@ -21,7 +21,11 @@ import {
   isTransientHttpStatus,
 } from '../../../../delivery-errors'
 import { CHES_CIRCUIT_KEY, CHES_IN_FLIGHT_KEY } from '../../../../delivery-keys'
-import { createRedisClient, type RedisConfig } from '../../../../../queue/redis-connection'
+import {
+  createSendPathRedisClient,
+  waitForRedisReady,
+  type RedisConfig,
+} from '../../../../../queue/redis-connection'
 import { toEmailHtml } from '../../../../../services/rendering/email-body-html'
 import { IEmailTransport, SendEmailOptions, SendEmailResult } from '../../../../interfaces'
 
@@ -91,13 +95,8 @@ export class ChesEmailTransport implements IEmailTransport, OnModuleInit, OnModu
     const limit = this.configService.get<number>('ches.maxConcurrentRequests') ?? 0
     if (!redisConfig || limit <= 0) return
 
-    this.redis = createRedisClient(redisConfig, ChesEmailTransport.name, {
-      // On the send path: a Redis outage has to fall back to unlimited sending in milliseconds.
-      // Not lazy: see onModuleInit.
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      commandTimeout: 250,
-    })
+    // On the send path: a Redis outage has to fall back to unlimited sending in milliseconds.
+    this.redis = createSendPathRedisClient(redisConfig, ChesEmailTransport.name)
     const timeoutMs = this.configService.get<number>('ches.timeoutMs') ?? 120_000
     this.limiter = new RedisConcurrencyLimiter(this.redis, CHES_IN_FLIGHT_KEY, {
       limit,
@@ -118,15 +117,7 @@ export class ChesEmailTransport implements IEmailTransport, OnModuleInit, OnModu
    * fatal: after LIMITER_CONNECT_WAIT_MS the pod starts anyway and fails open until Redis is up.
    */
   async onModuleInit(): Promise<void> {
-    const redis = this.redis
-    if (!redis || redis.status === 'ready') return
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, LIMITER_CONNECT_WAIT_MS)
-      redis.once('ready', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+    await waitForRedisReady(this.redis, LIMITER_CONNECT_WAIT_MS)
   }
 
   async onModuleDestroy(): Promise<void> {

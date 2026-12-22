@@ -21,6 +21,13 @@ export class TransientDeliveryError extends HttpException {
   }
 }
 
+/**
+ * A send rate limit was hit: the provider's (a 429, or AWS throttling a number) or our own
+ * pacing. Transient, but it says the sender is busy, not that the provider is unwell, so circuit
+ * breakers that guard several senders do not count it.
+ */
+export class RateLimitedDeliveryError extends TransientDeliveryError {}
+
 export function isTransientDeliveryError(error: unknown): error is TransientDeliveryError {
   return error instanceof TransientDeliveryError
 }
@@ -48,10 +55,19 @@ export function isNotSentNetworkError(error: unknown): boolean {
 }
 
 /**
+ * An AWS SDK throttling error. AWS sends most of these as a 400 client fault (SMS's
+ * ThrottlingException, "Rate Exceeded"), so only this flag, not the status, marks them.
+ */
+function isAwsThrottlingError(error: unknown): boolean {
+  const { $retryable } = (error ?? {}) as { $retryable?: { throttling?: unknown } }
+  return $retryable?.throttling === true
+}
+
+/**
  * An SDK error from a provider, as a TransientDeliveryError when it means the provider took
  * nothing: an HTTP status of 408, 429 or 5xx (`statusCode` on Azure's RestError, `status` on
- * Twilio's RestException, `$metadata.httpStatusCode` on an AWS ServiceException), or a network
- * error before the request was sent. Null otherwise.
+ * Twilio's RestException, `$metadata.httpStatusCode` on an AWS ServiceException), an AWS
+ * throttling error, or a network error before the request was sent. Null otherwise.
  */
 export function transientFromProviderError(
   error: unknown,
@@ -69,8 +85,14 @@ export function transientFromProviderError(
   const httpStatus =
     typeof statusCode === 'number' ? statusCode : (status ?? $metadata?.httpStatusCode)
   const text = typeof message === 'string' ? message : describeError(error)
+  if (httpStatus === 429) {
+    return new RateLimitedDeliveryError(`${label}: upstream 429 - ${text}`, 502)
+  }
   if (typeof httpStatus === 'number' && isTransientHttpStatus(httpStatus)) {
     return new TransientDeliveryError(`${label}: upstream ${httpStatus} - ${text}`, 502)
+  }
+  if (isAwsThrottlingError(error)) {
+    return new RateLimitedDeliveryError(`${label}: throttled - ${text}`, 429)
   }
   if (isNotSentNetworkError(error)) {
     return new TransientDeliveryError(`${label} unreachable: ${text}`)

@@ -15,6 +15,7 @@ import { TwilioSmsTransport } from '../../src/adapters/implementations/delivery/
 import { AcsSmsTransport } from '../../src/adapters/implementations/delivery/sms/acs/acs-sms.adapter'
 import { AwsSmsTransport } from '../../src/adapters/implementations/delivery/sms/aws/aws-sms.adapter'
 import { SmsCircuitBreaker } from '../../src/adapters/implementations/delivery/sms/sms-circuit-breaker'
+import { SmsSendPacer } from '../../src/adapters/implementations/delivery/sms/sms-send-pacer'
 
 describe('AdaptersModule', () => {
   it('forRoot returns dynamic module with all adapters and maps', () => {

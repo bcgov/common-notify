@@ -17,6 +17,12 @@ export class Tenant {
   @Column()
   name: string
 
+  @Column({ type: 'text', nullable: true, name: 'ministry_name' })
+  ministryName: string | null
+
+  @Column({ type: 'text', nullable: true })
+  description: string | null
+
   @Column({ unique: true })
   slug: string
 

@@ -42,6 +42,10 @@ export class EmailLogo {
   @Column({ type: 'boolean', default: false, name: 'is_default' })
   isDefault: boolean
 
+  /** Hidden legacy IDs remain readable for image URLs embedded in previously sent emails. */
+  @Column({ type: 'boolean', default: true, name: 'is_selectable' })
+  isSelectable: boolean
+
   @Column({ type: 'boolean', default: false, name: 'is_deleted' })
   isDeleted: boolean
 }

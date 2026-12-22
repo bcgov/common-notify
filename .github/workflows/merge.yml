@@ -16,10 +16,10 @@ on:
         type: string
         default: "prod"
 
-concurrency:
-  # Do not interrupt previous workflows
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+# No workflow-level concurrency group. A run owns its group for its whole life,
+# including while a gated job sits in `waiting` for approval - so one unapproved
+# PROD release stalled every later merge and silently evicted the one queued
+# behind it (CCP-6822). Serialise per job below instead: the gates hold nothing.
 
 permissions: {}
 
@@ -33,6 +33,10 @@ jobs:
       attestations: write
     runs-on: ubuntu-24.04
     strategy:
+      # A transient registry/API failure on one package must not cancel the other
+      # two: siblings cancelled this way are not retried by "Re-run failed jobs",
+      # which leaves a run that cannot be recovered without a full re-run.
+      fail-fast: false
       matrix:
         package: [backend, frontend, migrations]
     timeout-minutes: 10
@@ -140,6 +144,15 @@ jobs:
   deploy-dev:
     name: Deploy (DEV)
     needs: [gateway-config-dev]
+    concurrency:
+      # Per environment, not per workflow: two merges must not run helm against
+      # the same release at once, but a DEV deploy must not wait on TEST or PROD.
+      group: deploy-DEV
+      cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:
@@ -151,11 +164,22 @@ jobs:
       redis_triggers: ('charts/redis/')
       tag: dev
 
-  gateway-config-test:
-    name: Apply TEST Gateway Config
+  gate-test:
+    name: Gate (TEST)
     needs: [deploy-dev]
     runs-on: ubuntu-24.04
-    environment: TEST  # Requires approval if TEST environment protection is enabled
+    # Holds the TEST approval and nothing else, deliberately with no concurrency
+    # group. A gated job owns its group while it waits, and gateway-config-apply
+    # is shared with DEV, PROD and the PR workflows - so waiting for a TEST
+    # reviewer here used to evict their queued runs (CCP-6560).
+    environment: TEST
+    steps:
+      - run: echo "TEST deploy approved for ${GITHUB_SHA}"
+
+  gateway-config-test:
+    name: Apply TEST Gateway Config
+    needs: [gate-test]
+    runs-on: ubuntu-24.04
     concurrency:
       group: gateway-config-apply
       cancel-in-progress: false # Queue instead of canceling
@@ -177,6 +201,16 @@ jobs:
   deploy-test:
     name: Deploy (TEST)
     needs: [gateway-config-test]
+    concurrency:
+      # .deployer.yml binds `environment: TEST` on its own deploy job, so this
+      # group is held while that inner gate waits. That is intended: it blocks
+      # only other TEST deploys, never DEV, PROD or the merge pipeline.
+      group: deploy-TEST
+      cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:
@@ -196,6 +230,10 @@ jobs:
     name: Promote Images to PROD
     needs: [deploy-test]
     runs-on: ubuntu-24.04
+    # Gated: this moves the :prod tag, so PROD pulls this code on any restart,
+    # eviction or scale-up, with or without a deploy. The gate has to be here,
+    # not only on the later deploy jobs.
+    environment: PROD
     strategy:
       matrix:
         package: [backend, frontend, migrations]
@@ -214,7 +252,8 @@ jobs:
     name: Apply PROD Gateway Config
     needs: [promote-test]
     runs-on: ubuntu-24.04
-    environment: PROD  # Requires approval if PROD environment protection is enabled
+    # Ungated: approval is taken at promote-test, and PROD is already on the new
+    # image from then on, so this follows straight after to keep the gateway in step.
     concurrency:
       group: gateway-config-apply
       cancel-in-progress: false # Queue instead of canceling
@@ -236,6 +275,13 @@ jobs:
   deploy-prod:
     name: Deploy (PROD)
     needs: [gateway-config-prod]
+    concurrency:
+      group: deploy-PROD
+      cancel-in-progress: false
+      # Queue instead of evicting: the default keeps only ONE pending run per
+      # group, so a third merge silently dropped the second. Verified accepted
+      # alongside cancel-in-progress: false.
+      queue: max
     uses: ./.github/workflows/.deployer.yml
     secrets: inherit
     with:

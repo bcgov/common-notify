@@ -121,8 +121,27 @@ describe('TenantUsageAdminController GET /frontend/admin/usage', () => {
       undefined,
     )
 
-    await request(app.getHttpServer()).get(url).query({ sort: 'tenantName' }).expect(400)
+    await request(app.getHttpServer()).get(url).query({ sort: 'notSortable' }).expect(400)
   })
+
+  it.each(['tenantName', 'ministryName', 'description'])(
+    'accepts ascending and descending sorts for %s',
+    async (field) => {
+      for (const [prefix, direction] of [
+        ['', 'ASC'],
+        ['-', 'DESC'],
+      ]) {
+        await request(app.getHttpServer())
+          .get(url)
+          .query({ sort: `${prefix}${field}` })
+          .expect(200)
+        expect(getAllTenantsUsage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sorts: [{ field, direction }] }),
+          undefined,
+        )
+      }
+    },
+  )
 
   it('lists the tenants for the search from /tenants', async () => {
     const response = await request(app.getHttpServer()).get(`${url}/tenants`).expect(200)

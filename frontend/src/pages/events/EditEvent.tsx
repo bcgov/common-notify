@@ -168,6 +168,7 @@ const EditEvent: FC<EditEventProps> = ({
       showSuccessToast('Event updated successfully')
     } catch (error) {
       showErrorToast(error instanceof Error ? error.message : 'Failed to update event')
+      throw error
     }
   }
 
@@ -226,7 +227,11 @@ const EditEvent: FC<EditEventProps> = ({
     if (selectedTab === 'settings')
       return (
         <EventsTab
-          values={{ name: event.name, description: event.description }}
+          values={{
+            name: event.name,
+            eventShortName: event.eventShortName,
+            description: event.description,
+          }}
           onSave={handleSave}
           isDisabled={!canEdit}
         />

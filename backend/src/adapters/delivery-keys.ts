@@ -8,3 +8,5 @@ export const CHES_CIRCUIT_KEY = redisKey('ches:circuit')
 export const EMAIL_CIRCUIT_KEY = redisKey('email:circuit')
 /** The circuit breaker in front of the SMS provider; read by admin monitoring. */
 export const SMS_CIRCUIT_KEY = redisKey('sms:circuit')
+/** A sending number's next free send slot; see SmsSendPacer. */
+export const smsPaceKey = (from: string) => redisKey(`sms:pace:${from}`)
