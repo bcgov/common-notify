@@ -26,7 +26,7 @@ import { StructuredLoggerService } from '../../common/logger'
 import { PhoneNumberService } from '../../api/notify/services/phone-number.service'
 import { SmsNumbersService } from '../../api/sms-numbers/sms-numbers.service'
 import { TenantSettingsService } from '../../api/tenant-settings/tenant-settings.service'
-import { withSmsSenderName } from '../../common/utils/sms-sender-name'
+import { smsBodyAsSent } from '../../common/utils/sms-body'
 
 type SmsPayload = DeliveryJobPayload['payload']
 
@@ -114,7 +114,7 @@ export class SmsDeliveryWorker extends DeliveryWorker {
         const result = await this.sendSms(
           {
             recipients: { to: [recipient.address] },
-            content: { body: withSmsSenderName(body, senderName) },
+            content: { body: smsBodyAsSent(body, senderName) },
           },
           notifyId,
           from,
@@ -174,7 +174,7 @@ export class SmsDeliveryWorker extends DeliveryWorker {
         ...resolved,
         content: {
           ...resolved.content,
-          body: withSmsSenderName(resolved.content?.body, senderName),
+          body: smsBodyAsSent(resolved.content?.body, senderName),
         },
       },
       notifyId,
