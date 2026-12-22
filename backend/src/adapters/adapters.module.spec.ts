@@ -23,9 +23,10 @@ describe('AdaptersModule', () => {
 
     expect(dynamic.module).toBe(AdaptersModule)
     expect(dynamic.global).toBe(true)
-    expect(dynamic.providers).toHaveLength(15)
+    expect(dynamic.providers).toHaveLength(16)
     expect(dynamic.providers).toContain(SmsCircuitBreaker)
     expect(dynamic.providers).toContain(EmailCircuitBreaker)
+    expect(dynamic.providers).toContain(SmsSendPacer)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER)
     expect(dynamic.exports).toContain(SMS_ADAPTER)
     expect(dynamic.exports).toContain(EMAIL_ADAPTER_MAP)

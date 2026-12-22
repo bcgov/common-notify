@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, Injectable, Logger } from '@n
 import { ConfigService } from '@nestjs/config'
 import { SESv2Client, SendEmailCommand, type Attachment, type Body } from '@aws-sdk/client-sesv2'
 import { transientFromProviderError } from '../../../../delivery-errors'
+import { describeError } from '../../../../../common/utils/describe-error'
 import { toEmailHtml } from '../../../../../services/rendering/email-body-html'
 import { IEmailTransport, SendEmailOptions, SendEmailResult } from '../../../../interfaces'
 import { mountedAccessKeyProvider } from '../../sms/aws/aws-sms-credentials'
@@ -174,7 +175,7 @@ export class AwsEmailTransport implements IEmailTransport {
       message?: string
       $metadata?: { httpStatusCode?: number }
     }
-    const detail = `AWS SES ${name ?? 'error'}: ${message ?? String(error)}`
+    const detail = `AWS SES ${name ?? 'error'}: ${message ?? describeError(error)}`
     this.logger.error(detail)
     if ($metadata?.httpStatusCode === 400) return new BadRequestException(detail)
     return new BadGatewayException(detail)
