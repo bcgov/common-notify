@@ -13,7 +13,7 @@ import {
 import { TransientDeliveryError, transientFromProviderError } from '../../../../delivery-errors'
 import { mountedAccessKeyProvider } from './aws-sms-credentials'
 import { SmsSendPacer } from '../sms-send-pacer'
-import { AwsSmsRetryStrategy } from './aws-sms-retry'
+import { AwsPacedRetryStrategy } from '../../aws-paced-retry-strategy'
 import { countSmsSegments } from '../../../../../common/utils/sms-segments'
 
 /** The worker sends a NotifySmsChannel (`recipients.to`, `content.body`) rather than the flat shape. */
@@ -51,7 +51,7 @@ export class AwsSmsTransport implements ISmsTransport {
       this.client = new PinpointSMSVoiceV2Client({
         region: this.configService.get<string>('awsSms.region'),
         credentials: mountedAccessKeyProvider(credentialsDir),
-        retryStrategy: new AwsSmsRetryStrategy(),
+        retryStrategy: new AwsPacedRetryStrategy(),
       })
     } else {
       this.logger.warn(

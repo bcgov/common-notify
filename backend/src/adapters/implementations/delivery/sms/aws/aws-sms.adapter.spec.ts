@@ -7,7 +7,7 @@ import {
   RateLimitedDeliveryError,
   TransientDeliveryError,
 } from '../../../../../../src/adapters/delivery-errors'
-import { AwsSmsRetryStrategy } from '../../../../../../src/adapters/implementations/delivery/sms/aws/aws-sms-retry'
+import { AwsPacedRetryStrategy } from '../../../../../../src/adapters/implementations/delivery/aws-paced-retry-strategy'
 import {
   SmsPacingError,
   SmsSendPacer,
@@ -87,7 +87,7 @@ describe('AwsSmsTransport', () => {
     expect(mockClientConfig).toHaveBeenCalledWith({
       region: 'ca-central-1',
       credentials: expect.any(Function),
-      retryStrategy: expect.any(AwsSmsRetryStrategy),
+      retryStrategy: expect.any(AwsPacedRetryStrategy),
     })
   })
 

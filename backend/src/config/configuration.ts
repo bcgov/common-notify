@@ -20,7 +20,7 @@ function parseSentinels(value?: string): { host: string; port: number }[] | unde
 const ENVIRONMENT_PREFIXES: Record<string, string> = { dev: '[DEV]', test: '[TEST]' }
 
 export default function configuration() {
-  const defaultEmailFrom = process.env.DEFAULT_EMAIL_FROM || 'notify_noreply@gov.bc.ca'
+  const defaultEmailFrom = process.env.DEFAULT_EMAIL_FROM || 'notify_noreply@notify.gov.bc.ca'
   const defaultSmsFrom = process.env.DEFAULT_SMS_FROM_NUMBER || '+15551234567'
   const defaultTemplateSubject = process.env.DEFAULT_TEMPLATE_SUBJECT || 'Notification'
 
@@ -181,9 +181,21 @@ export default function configuration() {
       ),
     },
 
+    // Amazon SES. Shares the region with SMS but signs with its own IAM user's mounted key;
+    // AWS_EMAIL_CREDENTIALS_DIR unset (local dev) logs email instead of sending.
+    awsEmail: {
+      region: process.env.AWS_REGION || 'ca-central-1',
+      credentialsDir: process.env.AWS_EMAIL_CREDENTIALS_DIR,
+      from: defaultEmailFrom,
+      // This environment's share of the SES account's maximum send rate, in recipients per
+      // second; 0 sends unpaced. DEV, TEST and PROD share one account, so their shares must not
+      // add up to more than the account's rate.
+      sendsPerSecond: Number.parseInt(process.env.AWS_EMAIL_SENDS_PER_SECOND || '1', 10),
+    },
+
     // Delivery Adapter Selection
     delivery: {
-      email: process.env.DELIVERY_EMAIL_ADAPTER || 'ches',
+      email: process.env.DELIVERY_EMAIL_ADAPTER || 'aws',
       sms: process.env.DELIVERY_SMS_ADAPTER || 'aws',
       // Marks DEV/TEST sends on SMS bodies and email subjects; empty in PROD
       environmentPrefix:

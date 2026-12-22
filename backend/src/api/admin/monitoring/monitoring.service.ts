@@ -33,6 +33,7 @@ import type { CircuitState } from '../../../common/redis/circuit-breaker'
 import {
   CHES_CIRCUIT_KEY,
   CHES_IN_FLIGHT_KEY,
+  EMAIL_CIRCUIT_KEY,
   SMS_CIRCUIT_KEY,
 } from '../../../adapters/delivery-keys'
 import type { ReconcileActivity } from '../../../queue/reconcile-activity'
@@ -504,6 +505,12 @@ export function buildOverview(
 }
 
 const SMS_PROVIDER_NAMES: Record<string, string> = { acs: 'ACS', twilio: 'Twilio', aws: 'AWS SMS' }
+const EMAIL_PROVIDER_NAMES: Record<string, string> = {
+  ches: 'CHES',
+  aws: 'AWS SES',
+  nodemailer: 'SMTP',
+  log: 'Log only',
+}
 
 export function buildProviderStats(
   provider: Pick<ProviderStatsDto, 'name' | 'channel' | 'inFlight' | 'limit'>,
@@ -926,23 +933,13 @@ export class MonitoringService {
 
   private async getProviderStats(now: number): Promise<ProviderStatsDto[]> {
     const redis = this.redis as Redis
-    const [chesCircuit, smsCircuit, chesInFlight] = await Promise.all([
-      readCircuitState(redis, CHES_CIRCUIT_KEY),
-      readCircuitState(redis, SMS_CIRCUIT_KEY),
-      // Leases are scored by expiry; an expired one is a pod that died, not a call in flight.
-      redis.zcount(CHES_IN_FLIGHT_KEY, now, '+inf').catch(() => 0),
-    ])
     const smsAdapter = (this.configService?.get<string>('delivery.sms') ?? 'aws').split(':')[0]
+    const [email, smsCircuit] = await Promise.all([
+      this.getEmailProviderStats(redis, now),
+      readCircuitState(redis, SMS_CIRCUIT_KEY),
+    ])
     return [
-      buildProviderStats(
-        {
-          name: 'CHES',
-          channel: 'EMAIL',
-          inFlight: chesInFlight,
-          limit: this.configService?.get<number>('ches.maxConcurrentRequests') ?? 0,
-        },
-        chesCircuit,
-      ),
+      email,
       buildProviderStats(
         {
           name: SMS_PROVIDER_NAMES[smsAdapter] ?? smsAdapter,
@@ -953,6 +950,23 @@ export class MonitoringService {
         smsCircuit,
       ),
     ]
+  }
+
+  /** CHES has its own breaker and concurrency limit; every other email provider shares one breaker. */
+  private async getEmailProviderStats(redis: Redis, now: number): Promise<ProviderStatsDto> {
+    const emailAdapter = (this.configService?.get<string>('delivery.email') ?? 'aws').split(':')[0]
+    const name = EMAIL_PROVIDER_NAMES[emailAdapter] ?? emailAdapter
+    if (emailAdapter !== 'ches') {
+      const circuit = await readCircuitState(redis, EMAIL_CIRCUIT_KEY)
+      return buildProviderStats({ name, channel: 'EMAIL', inFlight: null, limit: null }, circuit)
+    }
+    const [circuit, inFlight] = await Promise.all([
+      readCircuitState(redis, CHES_CIRCUIT_KEY),
+      // Leases are scored by expiry; an expired one is a pod that died, not a call in flight.
+      redis.zcount(CHES_IN_FLIGHT_KEY, now, '+inf').catch(() => 0),
+    ])
+    const limit = this.configService?.get<number>('ches.maxConcurrentRequests') ?? 0
+    return buildProviderStats({ name, channel: 'EMAIL', inFlight, limit }, circuit)
   }
 
   private async getTenantNames(ids: Array<string | null>): Promise<Map<string, string>> {

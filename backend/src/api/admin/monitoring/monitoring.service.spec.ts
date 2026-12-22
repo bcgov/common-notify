@@ -638,7 +638,10 @@ describe('MonitoringService', () => {
       tenantRepository,
       fakeDetailRepository(),
       {
-        get: (key: string) => ({ 'ches.maxConcurrentRequests': 5, 'delivery.sms': 'acs' })[key],
+        get: (key: string) =>
+          ({ 'ches.maxConcurrentRequests': 5, 'delivery.email': 'ches', 'delivery.sms': 'acs' })[
+            key
+          ],
       } as never,
     )
 
@@ -667,6 +670,29 @@ describe('MonitoringService', () => {
       },
     ])
     expect(status).toBe('healthy')
+  })
+
+  it('reports AWS SES as the email provider by default, with no concurrency limit', async () => {
+    const service = new MonitoringService(
+      fakeRedis([livePod]),
+      null,
+      fakeQueue('email-delivery'),
+      null,
+      null,
+      tenantRepository,
+      fakeDetailRepository(),
+      { get: () => undefined } as never,
+    )
+
+    const { providers } = await service.getQueueMonitoring()
+
+    expect(providers[0]).toMatchObject({
+      name: 'AWS SES',
+      channel: 'EMAIL',
+      status: 'healthy',
+      inFlight: null,
+      limit: null,
+    })
   })
 
   it('returns recent failures newest first with tenant names and masked reasons', async () => {

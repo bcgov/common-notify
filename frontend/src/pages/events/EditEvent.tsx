@@ -48,7 +48,7 @@ const EditEvent: FC<EditEventProps> = ({
   const cstarGroups = useCstarGroups()
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
-  const defaultSenderEmail = useAppSelector((state) => state.tenantSettings.defaultSenderEmail)
+  const senderEmail = useAppSelector((state) => state.tenantSettings.senderEmail)
   const approvedLogos = useAppSelector((state) => state.emailSettings.approvedLogos)
   const tenantShowsHeaderTitle = useAppSelector(
     (state) => state.emailSettings.useCustomEmailHeader ?? false,
@@ -259,7 +259,7 @@ const EditEvent: FC<EditEventProps> = ({
           onDeactivate={handleDeactivateEmail}
           isDisabled={!canEdit}
           isConfigured={event.emailSettings !== null}
-          defaultSenderEmail={defaultSenderEmail}
+          senderEmail={senderEmail}
           approvedLogos={approvedLogos}
           tenantEmailLogoId={tenantEmailLogoId}
           tenantShowsHeaderTitle={tenantShowsHeaderTitle}
