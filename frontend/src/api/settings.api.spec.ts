@@ -58,9 +58,9 @@ describe('settings.api', () => {
   })
 
   it('loads the service-wide sender from the tenant settings route', async () => {
-    vi.mocked(get).mockResolvedValue({ senderEmail: 'notify_noreply@gov.bc.ca' })
+    vi.mocked(get).mockResolvedValue({ senderEmail: 'notify_noreply@notify.gov.bc.ca' })
 
-    await expect(getSenderEmail()).resolves.toBe('notify_noreply@gov.bc.ca')
+    await expect(getSenderEmail()).resolves.toBe('notify_noreply@notify.gov.bc.ca')
     expect(get).toHaveBeenCalledWith(expect.objectContaining({ url: `${BASE_URL}/sender` }))
   })
 

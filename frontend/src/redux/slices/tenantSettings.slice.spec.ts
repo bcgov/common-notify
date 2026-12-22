@@ -14,7 +14,7 @@ describe('tenantSettingsSlice', () => {
   const loadedState = {
     rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
     alertEmail: 'alerts@example.com',
-    senderEmail: 'notify_noreply@gov.bc.ca',
+    senderEmail: 'notify_noreply@notify.gov.bc.ca',
     emailLogoId: null,
     saving: false,
   }
@@ -63,7 +63,7 @@ describe('tenantSettingsSlice', () => {
           {
             ...tenantSettings,
             rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
-            senderEmail: 'notify_noreply@gov.bc.ca',
+            senderEmail: 'notify_noreply@notify.gov.bc.ca',
           },
           '',
           undefined,
@@ -72,7 +72,7 @@ describe('tenantSettingsSlice', () => {
 
       expect(state.alertEmail).toBe('alerts@example.com')
       // The service-wide sender, not the tenant's stored (and unused) defaultSenderEmail.
-      expect(state.senderEmail).toBe('notify_noreply@gov.bc.ca')
+      expect(state.senderEmail).toBe('notify_noreply@notify.gov.bc.ca')
       expect(state.rateLimitPerMinute).toEqual({ EMAIL: 750, SMS: 1000 })
     })
 

@@ -64,7 +64,7 @@ describe('smsSettingsSlice', () => {
           {
             ...tenantSettings,
             rateLimitPerMinute: { EMAIL: 750, SMS: 1000 },
-            senderEmail: 'notify_noreply@gov.bc.ca',
+            senderEmail: 'notify_noreply@notify.gov.bc.ca',
           },
           '',
           undefined,

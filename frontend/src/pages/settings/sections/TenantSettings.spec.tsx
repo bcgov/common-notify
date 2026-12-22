@@ -71,7 +71,7 @@ function renderWithRoles(
     tenantSettings: {
       rateLimitPerMinute,
       alertEmail: 'saved@example.com',
-      senderEmail: 'notify_noreply@gov.bc.ca',
+      senderEmail: 'notify_noreply@notify.gov.bc.ca',
       saving: false,
     },
     user: { current: { cstarRoles: roles } },
@@ -134,7 +134,9 @@ describe('TenantSettings section', () => {
     renderWithRoles()
 
     expect(screen.getByLabelText('Alert email')).toHaveValue('saved@example.com')
-    expect(screen.getByLabelText('Sending email address')).toHaveValue('notify_noreply@gov.bc.ca')
+    expect(screen.getByLabelText('Sending email address')).toHaveValue(
+      'notify_noreply@notify.gov.bc.ca',
+    )
   })
 
   it('keeps Save disabled while the loaded value is unchanged', () => {

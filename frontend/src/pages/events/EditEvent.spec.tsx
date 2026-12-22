@@ -174,7 +174,7 @@ describe('EditEvent', () => {
       event({ emailSettings: { ...configuredEmail, active: false } }),
     )
     vi.mocked(getSettings).mockResolvedValue(null)
-    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@gov.bc.ca')
+    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@notify.gov.bc.ca')
     vi.mocked(getTenantUsage).mockResolvedValue({
       tenantId: 'tenant-1',
       fiscalYearStart: '2026-04-01',
@@ -437,7 +437,7 @@ describe('EditEvent', () => {
 
       // The service-wide sender is shown; the event's own address is kept, as its reply-to.
       const senderField = await screen.findByRole('textbox', { name: /Sender email address/ })
-      await waitFor(() => expect(senderField).toHaveValue('notify_noreply@gov.bc.ca'))
+      await waitFor(() => expect(senderField).toHaveValue('notify_noreply@notify.gov.bc.ca'))
       await userEvent.click(screen.getByRole('radio', { name: 'Custom' }))
       await userEvent.click(screen.getByRole('radio', { name: 'Use tenant default' }))
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))

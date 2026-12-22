@@ -49,13 +49,13 @@ describe('fetchSettings rate limit', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(getSettings).mockResolvedValue(null)
-    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@gov.bc.ca')
+    vi.mocked(getSenderEmail).mockResolvedValue('notify_noreply@notify.gov.bc.ca')
   })
 
   it('stores the service-wide sender alongside the settings', async () => {
     const store = setupStore(usage([750]))
     await store.dispatch(fetchSettings()).unwrap()
-    expect(store.getState().tenantSettings.senderEmail).toBe('notify_noreply@gov.bc.ca')
+    expect(store.getState().tenantSettings.senderEmail).toBe('notify_noreply@notify.gov.bc.ca')
   })
 
   it('refreshes the displayed limit after generating a key without resetting settings', async () => {

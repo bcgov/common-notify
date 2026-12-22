@@ -43,9 +43,9 @@ describe('TenantSettingsController', () => {
   })
 
   it('reports the service-wide sender to any CSTAR role', () => {
-    mockService.getSenderAddress.mockReturnValue('notify_noreply@gov.bc.ca')
+    mockService.getSenderAddress.mockReturnValue('notify_noreply@notify.gov.bc.ca')
 
-    expect(controller.getSender()).toEqual({ senderEmail: 'notify_noreply@gov.bc.ca' })
+    expect(controller.getSender()).toEqual({ senderEmail: 'notify_noreply@notify.gov.bc.ca' })
     expect(Reflect.getMetadata(ROLES_KEY, TenantSettingsController.prototype.getSender)).toEqual(
       Reflect.getMetadata(ROLES_KEY, TenantSettingsController.prototype.getSettings),
     )

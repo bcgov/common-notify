@@ -20,7 +20,7 @@ function parseSentinels(value?: string): { host: string; port: number }[] | unde
 const ENVIRONMENT_PREFIXES: Record<string, string> = { dev: '[DEV]', test: '[TEST]' }
 
 export default function configuration() {
-  const defaultEmailFrom = process.env.DEFAULT_EMAIL_FROM || 'notify_noreply@gov.bc.ca'
+  const defaultEmailFrom = process.env.DEFAULT_EMAIL_FROM || 'notify_noreply@notify.gov.bc.ca'
   const defaultSmsFrom = process.env.DEFAULT_SMS_FROM_NUMBER || '+15551234567'
   const defaultTemplateSubject = process.env.DEFAULT_TEMPLATE_SUBJECT || 'Notification'
 

@@ -63,7 +63,7 @@ describe('TenantSettingsService', () => {
             get: (key: string) =>
               ({
                 'events.senderEmailDomain': 'gov.bc.ca',
-                'defaults.email.from': 'notify_noreply@gov.bc.ca',
+                'defaults.email.from': 'notify_noreply@notify.gov.bc.ca',
               })[key],
           },
         },
@@ -144,7 +144,7 @@ describe('TenantSettingsService', () => {
 
   describe('getSenderAddress', () => {
     it('is the service-wide address, whatever the tenant has stored', () => {
-      expect(service.getSenderAddress()).toBe('notify_noreply@gov.bc.ca')
+      expect(service.getSenderAddress()).toBe('notify_noreply@notify.gov.bc.ca')
       expect(mockRepository.findOne).not.toHaveBeenCalled()
     })
   })

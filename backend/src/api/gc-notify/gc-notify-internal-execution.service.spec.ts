@@ -104,7 +104,7 @@ describe('GcNotifyInternalExecutionService', () => {
     mockBulkValidationService.validateRows.mockReturnValue({ valid: true, errors: [] })
     // The response reports the address delivery will send from.
     mockTenantSettingsService = {
-      getSenderAddress: vi.fn().mockReturnValue('notify_noreply@gov.bc.ca'),
+      getSenderAddress: vi.fn().mockReturnValue('notify_noreply@notify.gov.bc.ca'),
     }
     mockNotificationDedupService = {
       enabled: false,
@@ -196,7 +196,7 @@ describe('GcNotifyInternalExecutionService', () => {
         id: 'notif-1',
         reference: 'ref-1',
         content: {
-          from_email: 'notify_noreply@gov.bc.ca',
+          from_email: 'notify_noreply@notify.gov.bc.ca',
           body: 'Welcome Alice',
           subject: 'Hello Alice',
         },
@@ -297,7 +297,7 @@ describe('GcNotifyInternalExecutionService', () => {
       })
       const result = await service.sendEmail(body, TENANT_ID)
 
-      expect(result.content.from_email).toBe('notify_noreply@gov.bc.ca')
+      expect(result.content.from_email).toBe('notify_noreply@notify.gov.bc.ca')
     })
 
     it('forwards a list personalisation value to the renderer', async () => {

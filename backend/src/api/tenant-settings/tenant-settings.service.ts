@@ -28,7 +28,9 @@ export class TenantSettingsService {
    * tenants choose only where replies go (getReplyToAddress), never the sender.
    */
   getSenderAddress(): string {
-    return this.configService.get<string>('defaults.email.from') ?? 'notify_noreply@gov.bc.ca'
+    return (
+      this.configService.get<string>('defaults.email.from') ?? 'notify_noreply@notify.gov.bc.ca'
+    )
   }
 
   /**

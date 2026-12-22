@@ -120,7 +120,7 @@ function renderTab({
   values = unconfigured,
   isConfigured = false,
   isDisabled = false,
-  senderEmail = 'notify_noreply@gov.bc.ca',
+  senderEmail = 'notify_noreply@notify.gov.bc.ca',
   onSave = vi.fn<(values: EmailSettingsValues) => Promise<void>>().mockResolvedValue(undefined),
   onDeactivate = vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   ...rest
@@ -210,7 +210,7 @@ describe('EventsEmailTab', () => {
       })
 
       expect(activateSwitch()).not.toBeChecked()
-      expect(senderField()).toHaveValue('notify_noreply@gov.bc.ca')
+      expect(senderField()).toHaveValue('notify_noreply@notify.gov.bc.ca')
       expect(senderField()).toHaveAttribute('readonly')
       expect(screen.getByRole('checkbox', { name: 'Additional recipient(s)' })).toBeDisabled()
     })
@@ -234,7 +234,7 @@ describe('EventsEmailTab', () => {
     it("shows the service-wide sender, read-only, rather than the event's own", () => {
       renderTab({ values: savedAndActive, isConfigured: true })
 
-      expect(senderField()).toHaveValue('notify_noreply@gov.bc.ca')
+      expect(senderField()).toHaveValue('notify_noreply@notify.gov.bc.ca')
       expect(senderField()).toHaveAttribute('readonly')
       expect(
         screen.getByText('Set by BC Notify for all tenants. It cannot be changed.'),

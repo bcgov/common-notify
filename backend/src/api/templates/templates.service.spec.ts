@@ -1210,13 +1210,15 @@ describe('TemplatesService', () => {
 
     it('previews the service-wide from address delivery sends from', async () => {
       mockRepository.findById.mockResolvedValue(mockMarkdownTemplate)
-      mockTenantSettingsService.getSenderAddress.mockReturnValueOnce('notify_noreply@gov.bc.ca')
+      mockTenantSettingsService.getSenderAddress.mockReturnValueOnce(
+        'notify_noreply@notify.gov.bc.ca',
+      )
 
       const result = await service.previewTemplate('tenant-123', 'template-123', {
         params: { userName: 'John', siteName: 'MyApp' },
       })
 
-      expect(result.from).toBe('notify_noreply@gov.bc.ca')
+      expect(result.from).toBe('notify_noreply@notify.gov.bc.ca')
     })
 
     it('renders blank values, since a preview is shown while they are still being filled in', async () => {

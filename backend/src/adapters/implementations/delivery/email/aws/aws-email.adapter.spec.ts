@@ -41,7 +41,7 @@ describe('AwsEmailTransport', () => {
     const get = vi.fn((key: string) => {
       if (key === 'awsEmail.credentialsDir') return credentialsDir
       if (key === 'awsEmail.region') return 'ca-central-1'
-      if (key === 'awsEmail.from') return 'notify_noreply@gov.bc.ca'
+      if (key === 'awsEmail.from') return 'notify_noreply@notify.gov.bc.ca'
       return undefined
     })
     const module: TestingModule = await Test.createTestingModule({
@@ -94,7 +94,7 @@ describe('AwsEmailTransport', () => {
 
     expect(result).toEqual({ messageId: 'ses-123', providerResponse: 'ses-123' })
     const input = sentInput()
-    expect(input.FromEmailAddress).toBe('notify_noreply@gov.bc.ca')
+    expect(input.FromEmailAddress).toBe('notify_noreply@notify.gov.bc.ca')
     expect(input.Destination).toEqual({
       ToAddresses: ['a@example.com'],
       CcAddresses: ['b@example.com'],

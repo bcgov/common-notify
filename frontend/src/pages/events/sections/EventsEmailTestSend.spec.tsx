@@ -263,7 +263,7 @@ describe('EventsEmailTestSend', () => {
     state = {
       tenant: { selectedTenant: { id: 'tenant-1' } },
       auth: { user: { email: 'me@gov.bc.ca' } },
-      tenantSettings: { senderEmail: 'notify_noreply@gov.bc.ca' },
+      tenantSettings: { senderEmail: 'notify_noreply@notify.gov.bc.ca' },
     }
     getEventByIdMock.mockResolvedValue(event)
     getTemplateByIdMock.mockResolvedValue(template)
