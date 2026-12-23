@@ -31,6 +31,16 @@
       ],
       "groupName": "all dependencies",
       "automerge": false
+    },
+    {
+      "description": "Bump override ranges in package.json; lock-only updates of overrides fail with npm EOVERRIDE",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "rangeStrategy": "bump"
     }
   ],
   "vulnerabilityAlerts": {
