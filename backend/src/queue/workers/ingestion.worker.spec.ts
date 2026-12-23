@@ -15,7 +15,11 @@ import type { ClamavService } from '../../services/clamav.service'
 import type { TenantsService } from '../../api/admin/tenants/tenants.service'
 import type { FeatureFlagService } from '../../api/feature-flag/feature-flag.service'
 import type { NotificationService } from '../../api/notification/notification.service'
-import type { NotificationRequestDetailService } from '../../api/notification/notification-request-detail.service'
+import {
+  IN_FLIGHT_DETAIL_STATUSES,
+  NotificationRequestDetailService,
+} from '../../api/notification/notification-request-detail.service'
+import { FindOperator } from 'typeorm'
 
 describe('IngestionWorker', () => {
   let mockEmailQueue: Partial<Queue<DeliveryJobPayload>>
@@ -979,6 +983,117 @@ describe('IngestionWorker', () => {
         // A blanket PROCESSING would put the sent email rows back in flight.
         expect(mockRequestDetailService.updateStatus).not.toHaveBeenCalled()
         expect(mockRequestDetailService.markProcessing).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('a plain send delivered by another pod while ingestion is still running', () => {
+      // The real detail service over rows held in memory, so the status filters under test are
+      // the service's own where clauses, not a copy of them.
+      let rows: Array<Record<string, unknown>>
+      let details: NotificationRequestDetailService
+      let requestStatus: string | undefined
+
+      function test(operator: FindOperator<unknown>, actual: unknown): boolean {
+        switch (operator.type) {
+          case 'in':
+            return (operator.value as unknown[]).includes(actual)
+          case 'isNull':
+            return actual == null
+          case 'not':
+            return operator.child ? !test(operator.child, actual) : actual !== operator.value
+          default:
+            throw new Error(`Unsupported operator in test repository: ${operator.type}`)
+        }
+      }
+      const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
+        Object.entries(where).every(([key, expected]) =>
+          expected instanceof FindOperator ? test(expected, row[key]) : row[key] === expected,
+        )
+
+      /** What the email delivery worker records once the SMTP gateway accepts the message. */
+      async function deliver(): Promise<void> {
+        await details.markSent('notify-race', 'smtp-1')
+        await mockNotificationService.update('notify-race', 'tenant-1', {
+          status: NotificationStatus.COMPLETED,
+          updatedBy: 'system',
+        })
+      }
+
+      const ingest = () =>
+        processHandler({
+          opts: {},
+          data: {
+            notifyId: 'notify-race',
+            tenantId: 'tenant-1',
+            requestedAt: new Date().toISOString(),
+            request: {
+              email: {
+                recipients: { to: ['a@example.com', 'b@example.com'] },
+                content: { subject: 'S', body: 'B' },
+              },
+            } as any,
+          },
+        } as Job<IngestionJobPayload>)
+
+      /** The rows the reconciler would pick up as stuck, given time: any still in flight. */
+      const inFlight = () =>
+        rows.filter((row) => IN_FLIGHT_DETAIL_STATUSES.includes(row.status as string))
+
+      beforeEach(() => {
+        rows = []
+        requestStatus = NotificationStatus.QUEUED
+        const repository = {
+          create: (entity: Record<string, unknown>) => ({ ...entity }),
+          save: async (entities: Array<Record<string, unknown>>) => rows.push(...entities),
+          count: async ({ where }: { where: Record<string, unknown> }) =>
+            rows.filter((row) => matches(row, where)).length,
+          update: async (where: Record<string, unknown>, values: Record<string, unknown>) => {
+            rows.filter((row) => matches(row, where)).forEach((row) => Object.assign(row, values))
+          },
+        }
+        details = new NotificationRequestDetailService(repository as any, {} as TenantsService)
+        mockNotificationService.update.mockImplementation(
+          async (_id: string, _tenant: string, { status }: { status: string }) => {
+            requestStatus = status
+          },
+        )
+        initialize({
+          emailQueue: mockEmailQueue as Queue<DeliveryJobPayload>,
+          smsQueue: mockSmsQueue as Queue<DeliveryJobPayload>,
+          notificationService: mockNotificationService,
+          requestDetailService: details,
+          configService: mockConfigService,
+          clamavService: mockClamavService,
+        })
+      })
+
+      it('keeps the rows sent when delivery finishes the moment its job is queued', async () => {
+        vi.mocked(mockEmailQueue.add!).mockImplementation(async () => {
+          await deliver()
+          return { id: 'email-job-1' } as any
+        })
+
+        await ingest()
+
+        expect(rows.map((row) => row.status)).toEqual(['sent', 'sent'])
+        expect(inFlight()).toEqual([])
+        expect(requestStatus).toBe(NotificationStatus.COMPLETED)
+      })
+
+      it("keeps the rows sent when delivery's markSent lands before ingestion's row update", async () => {
+        // Cannot happen with the updates ahead of fanOut; the conditional row update is the
+        // second line of defence, in case anything reorders them again.
+        mockNotificationService.update.mockImplementation(
+          async (_id: string, _tenant: string, { status }: { status: string }) => {
+            if (status === NotificationStatus.PROCESSING) await details.markSent('notify-race')
+            requestStatus = status
+          },
+        )
+
+        await ingest()
+
+        expect(rows.map((row) => row.status)).toEqual(['sent', 'sent'])
+        expect(inFlight()).toEqual([])
       })
     })
 
