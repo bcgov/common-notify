@@ -69,6 +69,7 @@ describe('IngestionWorker', () => {
       createPending: vi.fn().mockResolvedValue(undefined),
       createMergePending: vi.fn().mockResolvedValue(undefined),
       updateStatus: vi.fn().mockResolvedValue(undefined),
+      markProcessing: vi.fn().mockResolvedValue(undefined),
       countBatch: vi.fn().mockResolvedValue(0),
       findAddressesByStatus: vi.fn().mockResolvedValue(new Set()),
       // A first run: no rows yet, so every channel is queued.
@@ -428,6 +429,50 @@ describe('IngestionWorker', () => {
           updatedBy: 'ingestion-worker',
         },
       )
+    })
+
+    it('marks the request and rows PROCESSING before any delivery job can run', async () => {
+      initialize({
+        emailQueue: mockEmailQueue as Queue<DeliveryJobPayload>,
+        smsQueue: mockSmsQueue as Queue<DeliveryJobPayload>,
+        notificationService: mockNotificationService,
+        requestDetailService: mockRequestDetailService,
+        configService: mockConfigService,
+        clamavService: mockClamavService,
+      })
+
+      await processHandler({
+        opts: {},
+        data: {
+          notifyId: 'notify-order',
+          tenantId: 'tenant-1',
+          requestedAt: new Date().toISOString(),
+          request: {
+            email: {
+              recipients: { to: ['a@example.com'] },
+              content: { subject: 'S', body: 'B' },
+            },
+            sms: { recipients: { to: ['+12505550123'] }, content: { body: 'B' } },
+          } as any,
+        },
+      } as Job<IngestionJobPayload>)
+
+      // A delivery worker on another pod can finish as soon as its job is queued; a later
+      // PROCESSING would overwrite what it recorded.
+      const firstQueued = Math.min(
+        vi.mocked(mockEmailQueue.add!).mock.invocationCallOrder[0],
+        vi.mocked(mockSmsQueue.add!).mock.invocationCallOrder[0],
+      )
+      const [requestUpdate] = mockNotificationService.update.mock.invocationCallOrder
+      const [rowsUpdate] = mockRequestDetailService.markProcessing.mock.invocationCallOrder
+      expect(mockNotificationService.update).toHaveBeenCalledWith('notify-order', 'tenant-1', {
+        status: 'processing',
+        updatedBy: 'ingestion-worker',
+      })
+      expect(mockRequestDetailService.markProcessing).toHaveBeenCalledWith('notify-order')
+      expect(requestUpdate).toBeLessThan(firstQueued)
+      expect(rowsUpdate).toBeLessThan(firstQueued)
+      expect(mockRequestDetailService.updateStatus).not.toHaveBeenCalled()
     })
 
     it('should throw error when no channels are specified', async () => {
@@ -933,6 +978,7 @@ describe('IngestionWorker', () => {
         expect(mockSmsQueue.add).toHaveBeenCalledTimes(1)
         // A blanket PROCESSING would put the sent email rows back in flight.
         expect(mockRequestDetailService.updateStatus).not.toHaveBeenCalled()
+        expect(mockRequestDetailService.markProcessing).not.toHaveBeenCalled()
       })
     })
 
