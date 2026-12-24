@@ -134,7 +134,7 @@ export interface MonitoringOverview {
   requestsReceived: number
 }
 
-export type ReconcilerActionType = 'retried' | 'requeued' | 'gave-up'
+export type ReconcilerActionType = 'corrected' | 'retried' | 'requeued' | 'gave-up'
 
 export interface ReconcilerAction {
   at: string
@@ -156,6 +156,8 @@ export interface ReconcilerStats {
   lastPassDurationMs: number | null
   lastPassFound: number | null
   windowMinutes: number
+  /** Items whose delivered rows were still marked in flight, and were marked sent instead of re-sent. */
+  corrected: number
   retried: number
   requeued: number
   gaveUp: number

@@ -137,6 +137,23 @@ describe('System', () => {
     expect(screen.getByText('Every 1m 0s; checked 4')).toBeInTheDocument()
   })
 
+  it('shows corrections as a count and as a flagged recovery', async () => {
+    const data = snapshot()
+    data.reconciler = {
+      ...data.reconciler,
+      corrected: 2,
+      recentActions: [{ ...data.reconciler.recentActions[0], kind: 'batch', action: 'corrected' }],
+    }
+    mockedGet.mockResolvedValue(data)
+    render(<System />)
+
+    const recoveries = await screen.findByRole('table', { name: 'Recent recoveries' })
+    expect(within(recoveries).getByText('Corrected')).toBeInTheDocument()
+    const section = sectionTitled('Delivery recovery')
+    const tile = within(section).getByText('Corrected', { selector: 'dt' }).parentElement
+    expect(within(tile as HTMLElement).getByText('2')).toBeInTheDocument()
+  })
+
   it('raises reconciler warnings and says when it has not run yet', async () => {
     const data = snapshot()
     data.reconciler = {

@@ -187,6 +187,8 @@ export interface ReconcilerStatsDto {
   /** Work items the last pass checked, including those whose job was still running. */
   lastPassFound: number | null
   windowMinutes: number
+  /** Items whose delivered rows were still marked in flight, and were marked sent instead of re-sent. */
+  corrected: number
   retried: number
   requeued: number
   gaveUp: number

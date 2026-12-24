@@ -599,7 +599,7 @@ describe('MonitoringService', () => {
           tenantId: 't-1',
         },
       ],
-      { requeued: '2', 'gave-up': '1' },
+      { corrected: '4', requeued: '2', 'gave-up': '1' },
     )
     const service = new MonitoringService(
       fakeRedis([livePod], pipeline),
@@ -615,6 +615,7 @@ describe('MonitoringService', () => {
 
     expect(result.reconciler).toMatchObject({
       lastPassFound: 3,
+      corrected: 4,
       requeued: 2,
       gaveUp: 1,
       retried: 0,
@@ -978,6 +979,17 @@ describe('buildReconcilerStats', () => {
     )
     expect(stats.status).toBe('warning')
     expect(stats.reasons[0]).toMatch(/Gave up on 2 stuck send/)
+  })
+
+  it('reports corrections and warns, since only a bug leaves a delivered row in flight', () => {
+    const stats = buildReconcilerStats(
+      { lastPass: pass(1_000), counts: { ...counts, corrected: 3 }, recent: [] },
+      now,
+      new Map(),
+    )
+    expect(stats.corrected).toBe(3)
+    expect(stats.status).toBe('warning')
+    expect(stats.reasons[0]).toMatch(/Corrected 3 stuck send/)
   })
 })
 

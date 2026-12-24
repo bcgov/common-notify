@@ -20,6 +20,7 @@ const KIND_LABELS: Record<string, string> = {
 }
 
 const ACTION_LABELS: Record<ReconcilerActionType, string> = {
+  corrected: 'Corrected',
   retried: 'Retried',
   requeued: 'Re-queued',
   'gave-up': 'Gave up',
@@ -48,7 +49,7 @@ const ReconcilerSection: FC<ReconcilerSectionProps> = ({ reconciler, now }) => {
       key: 'action',
       label: 'Action',
       render: (_, row) =>
-        row.action === 'gave-up' ? (
+        row.action === 'gave-up' || row.action === 'corrected' ? (
           <StatusBadge status="warning" statusLabel={ACTION_LABELS[row.action]} />
         ) : (
           ACTION_LABELS[row.action]
@@ -86,6 +87,11 @@ const ReconcilerSection: FC<ReconcilerSectionProps> = ({ reconciler, now }) => {
             hint={lastPassHint}
           />
           <StatTile
+            label="Corrected"
+            value={reconciler.corrected.toLocaleString()}
+            hint={windowLabel}
+          />
+          <StatTile
             label="Retried"
             value={reconciler.retried.toLocaleString()}
             hint={windowLabel}
@@ -109,6 +115,8 @@ const ReconcilerSection: FC<ReconcilerSectionProps> = ({ reconciler, now }) => {
           Every pass compares what Postgres says is still owed with what the queues hold, and puts
           stuck work back: a failed job is retried, a lost one re-queued. After repeated attempts it
           gives up and marks what was owed as failed, so a send that cannot succeed ends visibly.
+          Rows the provider had already accepted but that were still marked in flight are corrected
+          to sent rather than sent again; a correction means something overwrote their status.
           Recent recoveries are listed newest first.
         </p>
       </div>
