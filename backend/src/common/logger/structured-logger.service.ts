@@ -206,15 +206,25 @@ export class StructuredLoggerService implements LoggerService {
    *
    * Nest calls this as `error(message, stack, context)` with string args, while
    * our own code calls `error(message, logContext)` with a structured object.
+   * Nest appends the class name as the last argument whatever came before it -
+   * `error(message, undefined, context)` for a bare message, or an object or
+   * Error in the middle - so it is kept in every case, and an Error is logged
+   * as the error rather than dropped.
    */
-  error(message: string, context?: LogContext | string, nestContext?: string) {
+  error(message: string, context?: LogContext | string | Error, nestContext?: string) {
     if (typeof context === 'string') {
       recordError({ message, context: nestContext, stack: context })
       this.writeLog('error', message, { context: nestContext, stack: context })
       return
     }
-    const logContext = this.toContext(context)
-    recordError({ message, context: logContext?.context as string | undefined })
+    const named = nestContext ? { context: nestContext } : {}
+    const logContext: LogContext =
+      context instanceof Error ? { ...named, error: context } : { ...named, ...context }
+    recordError({
+      message,
+      context: logContext.context as string | undefined,
+      stack: context instanceof Error ? context.stack : undefined,
+    })
     this.writeLog('error', message, logContext)
   }
 
