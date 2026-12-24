@@ -4,18 +4,18 @@ import type { ValidationArguments, ValidatorConstraintInterface } from 'class-va
 @ValidatorConstraint({ name: 'eventIdentifier', async: false })
 export class EventIdentifierValidator implements ValidatorConstraintInterface {
   validate(eventId: unknown, args: ValidationArguments): boolean {
-    const { eventShortName } = args.object as { eventShortName?: unknown }
-    if ((eventId !== undefined) === (eventShortName !== undefined)) return false
+    const { notificationEventType } = args.object as { notificationEventType?: unknown }
+    if ((eventId !== undefined) === (notificationEventType !== undefined)) return false
     return eventId === undefined || (typeof eventId === 'string' && isUUID(eventId))
   }
 
   defaultMessage(args: ValidationArguments): string {
-    const { eventId, eventShortName } = args.object as {
+    const { eventId, notificationEventType } = args.object as {
       eventId?: unknown
-      eventShortName?: unknown
+      notificationEventType?: unknown
     }
-    if ((eventId !== undefined) === (eventShortName !== undefined)) {
-      return 'Provide exactly one of eventId or eventShortName'
+    if ((eventId !== undefined) === (notificationEventType !== undefined)) {
+      return 'Provide exactly one of eventId or notificationEventType'
     }
     return 'eventId must be a UUID'
   }

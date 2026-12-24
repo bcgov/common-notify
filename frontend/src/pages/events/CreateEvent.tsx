@@ -10,7 +10,7 @@ import { useCstarRoles } from '@/hooks/useCstarRoles'
 import '@/scss/components/events.scss'
 
 const EMPTY_EVENT: EventSettingsValues = {
-  eventShortName: '',
+  notificationEventType: '',
   name: '',
   description: '',
 }

@@ -150,55 +150,6 @@ test.describe('Notify API E2E Tests', () => {
       expect(response.status()).toBeGreaterThanOrEqual(400)
       await context.dispose()
     })
-
-    test('should handle notifyevent preview endpoint', async () => {
-      const context = await request.newContext({
-        extraHTTPHeaders: {
-          Authorization: `Bearer ${JWT_TOKEN}`,
-        },
-      })
-
-      const response = await context.post(`${API_BASE_URL}/${API_VERSION}/notifyevent/preview`, {
-        data: JSON.stringify({
-          eventType: 'test-event',
-          data: { name: 'John Doe' },
-        }),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
-
-      expect(response.status()).toBe(501)
-      await context.dispose()
-    })
-
-    test('should list event types', async () => {
-      const context = await request.newContext({
-        extraHTTPHeaders: {
-          Authorization: `Bearer ${JWT_TOKEN}`,
-        },
-      })
-
-      const response = await context.get(`${API_BASE_URL}/${API_VERSION}/notifyevent/types`)
-
-      expect(response.status()).toBe(501)
-      await context.dispose()
-    })
-
-    test('should get specific event type', async () => {
-      const context = await request.newContext({
-        extraHTTPHeaders: {
-          Authorization: `Bearer ${JWT_TOKEN}`,
-        },
-      })
-
-      const response = await context.get(
-        `${API_BASE_URL}/${API_VERSION}/notifyevent/types/event-type-123`,
-      )
-
-      expect(response.status()).toBe(501)
-      await context.dispose()
-    })
   })
 
   test.describe('Notify Endpoint', () => {

@@ -7,6 +7,10 @@ import { NotificationStatus } from '../../../enum/notification-status.enum'
  * but may not yet be queued (e.g., if Redis is unavailable, it will remain PENDING
  * until the scheduled retry job processes it).
  */
+/** The status route for a notification, relative to the API base URL. */
+export const statusUrlFor = (notifyId: string): string =>
+  `/api/v1/notification_request/${notifyId}/request_details`
+
 export class NotificationAcceptanceResponse {
   @ApiProperty({
     format: 'uuid',
@@ -14,6 +18,14 @@ export class NotificationAcceptanceResponse {
     example: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
   })
   notifyId: string
+
+  @ApiProperty({
+    description:
+      'Where to check delivery status, relative to the API base URL: the per-recipient delivery ' +
+      'records for this notification.',
+    example: '/api/v1/notification_request/7c9e6679-7425-40de-944b-e07fc1f90ae7/request_details',
+  })
+  statusUrl: string
 
   @ApiPropertyOptional({
     format: 'uuid',

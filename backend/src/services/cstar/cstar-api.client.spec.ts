@@ -586,6 +586,17 @@ describe('CstarApiClient service account', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("lists a tenant's groups with a client-credentials token", async () => {
+    route({ data: { groups: [{ id: GROUP, name: 'Reviewers' }] } })
+
+    await expect(buildClient().getTenantGroupsAsServiceAccount(TENANT)).resolves.toEqual([
+      { id: GROUP, name: 'Reviewers' },
+    ])
+
+    expect(cstarCalls()[0][0]).toBe(`https://cstar.example/api/v1/tenants/${TENANT}/groups`)
+    expect(cstarCalls()[0][1].headers.Authorization).toBe('Bearer sa-token-1')
+  })
+
   describe('group member emails', () => {
     const OTHER_GROUP = '8f01087b-edfe-4957-97c4-f0aece2bc514'
 

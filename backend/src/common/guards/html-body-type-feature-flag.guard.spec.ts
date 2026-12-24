@@ -34,6 +34,7 @@ describe('HtmlBodyTypeFeatureFlagGuard', () => {
       ['bodyType omitted', { email: { content: { body: 'hi' } } }],
       ['no content', { email: { recipients: { to: ['a@b.ca'] } } }],
       ['template send', { email: { content: { templateId: 'abc' } } }],
+      ['markdown event override', { overrides: { email: { content: { bodyType: 'markdown' } } } }],
       ['empty body', {}],
     ])('allows %s without consulting the flag', async (_label, body) => {
       await expect(guard.canActivate(contextFor(body))).resolves.toBe(true)
@@ -51,6 +52,8 @@ describe('HtmlBodyTypeFeatureFlagGuard', () => {
       ['the email channel', { email: { content: { bodyType: 'html' } } }],
       ['the sms channel', { sms: { content: { bodyType: 'html' } } }],
       ['the msgApp channel', { msgApp: { content: { bodyType: 'html' } } }],
+      ['an event email override', { overrides: { email: { content: { bodyType: 'html' } } } }],
+      ['an event sms override', { overrides: { sms: { content: { bodyType: 'html' } } } }],
     ])('rejects %s when the flag is off', async (_label, body) => {
       await expect(guard.canActivate(contextFor(body))).rejects.toThrow(ForbiddenException)
       expect(featureFlagService.isEnabled).toHaveBeenCalledWith('html_body_type', 'tenant-123')
