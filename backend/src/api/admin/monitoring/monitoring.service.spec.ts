@@ -933,7 +933,7 @@ describe('MonitoringService', () => {
 
 describe('buildReconcilerStats', () => {
   const now = Date.parse('2026-10-05T12:00:00Z')
-  const counts = { retried: 0, requeued: 0, 'gave-up': 0 }
+  const counts = { corrected: 0, retried: 0, requeued: 0, 'gave-up': 0 }
   const pass = (ageMs: number) => ({
     at: now - ageMs,
     durationMs: 12,

@@ -170,7 +170,7 @@ export interface ReconcilerActionDto {
   at: string
   /** What was owed: pending, ingestion, scheduled, batch or delivery. */
   kind: string
-  action: 'retried' | 'requeued' | 'gave-up'
+  action: 'corrected' | 'retried' | 'requeued' | 'gave-up'
   jobId: string
   notificationId: string
   tenantId: string

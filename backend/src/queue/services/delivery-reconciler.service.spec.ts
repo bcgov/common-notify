@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Job, Queue } from 'bullmq'
 import type Redis from 'ioredis'
-import type { Repository } from 'typeorm'
+import { In, IsNull, Not, type Repository } from 'typeorm'
+import { Logger } from '@nestjs/common'
+import { IN_FLIGHT_DETAIL_STATUSES } from '../../api/notification/notification-request-detail.service'
 import { QueueName } from '../../enum/queue-name.enum'
 import { DeliveryReconcilerService } from './delivery-reconciler.service'
 import { NotificationStatus } from '../../enum/notification-status.enum'
@@ -90,7 +92,8 @@ function setup({
         { recipientAddress: 'a@example.com' },
         { recipientAddress: 'b@example.com' },
       ]),
-    update: vi.fn().mockResolvedValue({ affected: 2 }),
+    // No in-flight row carries a provider ID unless a test says so.
+    update: vi.fn().mockResolvedValue({ affected: 0 }),
     count: vi.fn().mockResolvedValue(0),
   }
   const requestBuilder: Record<string, unknown> = {}
@@ -400,6 +403,134 @@ describe('DeliveryReconcilerService', () => {
         }),
         expect.objectContaining({ status: 'failed' }),
       )
+    })
+  })
+
+  describe('in-flight rows the provider already accepted', () => {
+    // A row with a provider_response_id was delivered, whatever its status says. Something left
+    // it looking in flight; re-queueing it would send the recipient a duplicate.
+    const DELIVERY = { notifyId: 'req-1', tenantId: 'tenant-1', channel: 'EMAIL' }
+    const delivered = { status: In(IN_FLIGHT_DETAIL_STATUSES), providerResponseId: Not(IsNull()) }
+    let errorLog: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      errorLog = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
+    })
+
+    it('marks a batch delivered rows sent instead of rebuilding it, and says so loudly', async () => {
+      const { service, detailRepository, queue, redis } = setup({ job: null })
+      detailRepository.update.mockResolvedValueOnce({ affected: 2 })
+
+      expect(await service.reconcile()).toEqual({ corrected: 1 })
+      expect(detailRepository.update).toHaveBeenCalledWith(
+        { notificationRequestId: 'req-1', batchId: 'req-1-EMAIL-0', ...delivered },
+        { status: 'sent', updatedBy: 'delivery-reconciler' },
+      )
+      expect(queue.add).not.toHaveBeenCalled()
+      // Nothing was recovered, so it uses up none of the recovery attempts.
+      expect(redis.incr).not.toHaveBeenCalled()
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /\[req-1\].*already delivered; corrected to sent, not re-sent.*batch.*req-1-EMAIL-0/,
+        ),
+      )
+    })
+
+    it("scopes a plain send's correction to its channel's unbatched rows", async () => {
+      const { service, detailRepository, ingestionQueue } = setup({
+        job: null,
+        stale: [],
+        deliveries: [DELIVERY],
+      })
+      detailRepository.update.mockResolvedValueOnce({ affected: 1 })
+
+      expect(await service.reconcile()).toEqual({ corrected: 1 })
+      expect(detailRepository.update).toHaveBeenCalledWith(
+        { notificationRequestId: 'req-1', batchId: IsNull(), channel: 'EMAIL', ...delivered },
+        { status: 'sent', updatedBy: 'delivery-reconciler' },
+      )
+      expect(ingestionQueue.add).not.toHaveBeenCalled()
+    })
+
+    it('does not retry a failed job whose rows were all delivered', async () => {
+      const job = jobIn('failed')
+      const { service, detailRepository } = setup({ job })
+      detailRepository.update.mockResolvedValueOnce({ affected: 2 })
+
+      expect(await service.reconcile()).toEqual({ corrected: 1 })
+      expect(job.retry).not.toHaveBeenCalled()
+    })
+
+    it('corrects the delivered rows and re-queues only what is still owed', async () => {
+      const { service, detailRepository, ingestionQueue, multi } = setup({
+        job: null,
+        stale: [],
+        deliveries: [DELIVERY],
+      })
+      detailRepository.update.mockResolvedValueOnce({ affected: 1 })
+      detailRepository.count.mockResolvedValueOnce(1) // one recipient has no provider ID
+
+      expect(await service.reconcile()).toEqual({ corrected: 1, requeued: 1 })
+      expect(ingestionQueue.add).toHaveBeenCalled()
+      const actions = multi.lpush.mock.calls[0].slice(1).map((json: string) => JSON.parse(json))
+      expect(actions.map((action: { action: string }) => action.action)).toEqual([
+        'corrected',
+        'requeued',
+      ])
+    })
+
+    it('settles a request still marked in progress once nothing is owed', async () => {
+      const { service, detailRepository, requestRepository, notificationService } = setup({
+        job: null,
+      })
+      detailRepository.update.mockResolvedValueOnce({ affected: 2 })
+      requestRepository.findOne.mockResolvedValue({ ...storedRequest, status: 'processing' })
+
+      await service.reconcile()
+
+      expect(notificationService.update).toHaveBeenCalledWith('req-1', 'tenant-1', {
+        status: NotificationStatus.COMPLETED,
+        updatedBy: 'delivery-reconciler',
+      })
+    })
+
+    it('settles as partially completed when some of the request failed', async () => {
+      const { service, detailRepository, requestRepository, notificationService } = setup({
+        job: null,
+      })
+      detailRepository.update.mockResolvedValueOnce({ affected: 2 })
+      // Owed by the batch, in flight on the request, then failed on the request.
+      detailRepository.count
+        .mockResolvedValueOnce(0)
+        .mockResolvedValueOnce(0)
+        .mockResolvedValueOnce(3)
+      requestRepository.findOne.mockResolvedValue({ ...storedRequest, status: 'processing' })
+
+      await service.reconcile()
+
+      expect(notificationService.update).toHaveBeenCalledWith('req-1', 'tenant-1', {
+        status: NotificationStatus.PARTIALLY_COMPLETED,
+        updatedBy: 'delivery-reconciler',
+      })
+    })
+
+    it('leaves the status of a request that already finished alone', async () => {
+      const { service, detailRepository, requestRepository, notificationService } = setup({
+        job: null,
+      })
+      detailRepository.update.mockResolvedValueOnce({ affected: 2 })
+      requestRepository.findOne.mockResolvedValue({ ...storedRequest, status: 'completed' })
+
+      await service.reconcile()
+
+      expect(notificationService.update).not.toHaveBeenCalled()
+    })
+
+    it('does not look at the rows of a job that is still running', async () => {
+      const { service, detailRepository } = setup({ job: jobIn('active') })
+
+      expect(await service.reconcile()).toEqual({ 'in-progress': 1 })
+      expect(detailRepository.update).not.toHaveBeenCalled()
     })
   })
 
