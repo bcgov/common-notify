@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { ConfigService } from '@nestjs/config'
-import { FindOptionsWhere, In, IsNull, Repository } from 'typeorm'
+import { FindOptionsWhere, In, IsNull, Not, Repository } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 import type { Queue } from 'bullmq'
 import type Redis from 'ioredis'
@@ -73,7 +73,15 @@ return 0
 const LIVE_JOB_STATES = new Set(['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'])
 const DELIVERY_CHANNELS = [NotificationChannel.EMAIL, NotificationChannel.SMS]
 
-export type ReconcileOutcome = 'in-progress' | 'retried' | 'requeued' | 'gave-up'
+export type ReconcileOutcome = 'in-progress' | 'corrected' | 'retried' | 'requeued' | 'gave-up'
+
+/** Request statuses a finishing job would still move on; a correction settles only these. */
+const UNFINISHED_REQUEST_STATUSES = new Set<string>([
+  NotificationStatus.PENDING,
+  NotificationStatus.QUEUED,
+  NotificationStatus.PROCESSING,
+  NotificationStatus.SENDING,
+])
 
 /**
  * Work Postgres says is owed, keyed by the job that should be doing it:
@@ -103,6 +111,9 @@ interface StuckWork {
  * than maxStalledCount) or one that never reached Redis; what it owed would stay pending forever.
  * Postgres is the record of what is owed, so this compares it with what the queue holds:
  *   - a live job (waiting, active, delayed) is left alone - a long batch is not stuck;
+ *   - rows that look in flight but carry a provider_response_id were delivered: they are marked
+ *     sent rather than sent again, logged at error level and shown as "corrected", since only a
+ *     bug leaves a delivered row looking in flight;
  *   - a failed job is retried with its original payload;
  *   - a missing or finished job is replaced: a merge batch rebuilt from the stored request, and
  *     anything else by running ingestion for the request again.
@@ -176,11 +187,12 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
       const actions: ReconcileActionRecord[] = []
       for (const item of items) {
         try {
-          const outcome = await this.reconcileItem(item)
-          outcomes[outcome] = (outcomes[outcome] ?? 0) + 1
-          if (outcome !== 'in-progress') {
-            const { kind, jobId, notifyId, tenantId } = item
-            actions.push({ at: Date.now(), kind, action: outcome, jobId, notifyId, tenantId })
+          for (const outcome of await this.reconcileItem(item)) {
+            outcomes[outcome] = (outcomes[outcome] ?? 0) + 1
+            if (outcome !== 'in-progress') {
+              const { kind, jobId, notifyId, tenantId } = item
+              actions.push({ at: Date.now(), kind, action: outcome, jobId, notifyId, tenantId })
+            }
           }
         } catch (error) {
           this.logger.error(
@@ -188,7 +200,11 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
           )
         }
       }
-      const acted = (outcomes.retried ?? 0) + (outcomes.requeued ?? 0) + (outcomes['gave-up'] ?? 0)
+      const acted =
+        (outcomes.corrected ?? 0) +
+        (outcomes.retried ?? 0) +
+        (outcomes.requeued ?? 0) +
+        (outcomes['gave-up'] ?? 0)
       if (acted > 0) this.logger.warn(`Delivery reconcile: ${JSON.stringify(outcomes)}`)
       const pass = {
         at: now,
@@ -325,24 +341,35 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
     return item.channel === NotificationChannel.SMS ? this.smsQueue : this.emailQueue
   }
 
-  async reconcileItem(item: StuckWork): Promise<ReconcileOutcome> {
+  /**
+   * What was done for one item, in order. Usually one outcome; a correction followed by recovery
+   * of what is still owed is two.
+   */
+  async reconcileItem(item: StuckWork): Promise<ReconcileOutcome[]> {
     const queue = this.queueFor(item)
     if (!queue || !this.redis)
       throw new Error(`No queue for ${item.kind} on ${item.channel ?? '-'}`)
 
     const job = await queue.getJob(item.jobId)
     const state = job ? await job.getState() : null
-    if (state && LIVE_JOB_STATES.has(state)) return 'in-progress'
+    if (state && LIVE_JOB_STATES.has(state)) return ['in-progress']
 
     // A plain send is replaced by re-running ingestion; while that runs, it is in hand.
-    if (item.kind === 'delivery' && (await this.ingestionLive(item.notifyId))) return 'in-progress'
+    if (item.kind === 'delivery' && (await this.ingestionLive(item.notifyId)))
+      return ['in-progress']
+
+    const done: ReconcileOutcome[] = []
+    if (await this.correctDelivered(item)) {
+      done.push('corrected')
+      if (await this.settledByCorrection(item)) return done
+    }
 
     const key = attemptsKey(item)
     const attempt = await this.redis.incr(key)
     await this.redis.expire(key, ATTEMPTS_TTL_SECONDS)
     if (attempt > MAX_RECOVERY_ATTEMPTS) {
       await this.giveUp(item, attempt - 1)
-      return 'gave-up'
+      return [...done, 'gave-up']
     }
 
     if (job && state === 'failed') {
@@ -350,7 +377,7 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
         `[${item.notifyId}] Retrying failed ${item.kind} ${item.jobId} (recovery ${attempt}/${MAX_RECOVERY_ATTEMPTS}): ${job.failedReason ?? 'no reason'}`,
       )
       await job.retry()
-      return 'retried'
+      return [...done, 'retried']
     }
 
     // Finished or gone while work is still owed: replace it.
@@ -368,7 +395,64 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
     this.logger.warn(
       `[${item.notifyId}] Re-queued ${item.kind} ${item.jobId} with no job (recovery ${attempt}/${MAX_RECOVERY_ATTEMPTS})`,
     )
-    return 'requeued'
+    return [...done, 'requeued']
+  }
+
+  /** The rows a batch or plain-send item still owes. */
+  private owedRows(item: StuckWork): FindOptionsWhere<NotificationRequestDetail> {
+    return {
+      notificationRequestId: item.notifyId,
+      ...(item.kind === 'batch' && { batchId: item.batchId }),
+      ...(item.kind === 'delivery' && { batchId: IsNull(), channel: item.channel }),
+      status: In(IN_FLIGHT_DETAIL_STATUSES),
+    }
+  }
+
+  /**
+   * Mark sent the item's in-flight rows that carry a provider_response_id: it is written only once
+   * the provider has accepted the message, so those rows were delivered and must not be sent
+   * again. A row that looks in flight but was delivered means something overwrote its status - a
+   * bug to find - so this logs at error level. The number of rows corrected; only batch and
+   * plain-send work has rows.
+   */
+  private async correctDelivered(item: StuckWork): Promise<number> {
+    if (item.kind !== 'batch' && item.kind !== 'delivery') return 0
+    const { affected } = await this.detailRepository.update(
+      { ...this.owedRows(item), providerResponseId: Not(IsNull()) },
+      { status: 'sent', updatedBy: 'delivery-reconciler' },
+    )
+    if (affected) {
+      this.logger.error(
+        `[${item.notifyId}] ${affected} in-flight row(s) already delivered; corrected to sent, not re-sent (kind=${item.kind}, job=${item.jobId})`,
+      )
+    }
+    return affected ?? 0
+  }
+
+  /**
+   * Whether a correction left the item owing nothing, so there is nothing to recover. If the whole
+   * request then owes nothing, it is settled the way its delivery job would have settled it,
+   * unless it has already been given a final status.
+   */
+  private async settledByCorrection(item: StuckWork): Promise<boolean> {
+    if ((await this.detailRepository.count({ where: this.owedRows(item) })) > 0) return false
+    const inFlight = await this.detailRepository.count({
+      where: { notificationRequestId: item.notifyId, status: In(IN_FLIGHT_DETAIL_STATUSES) },
+    })
+    if (inFlight > 0) return true
+    const request = await this.requestRepository.findOne({
+      where: { id: item.notifyId },
+      select: { id: true, status: true },
+    })
+    if (!request || !UNFINISHED_REQUEST_STATUSES.has(request.status)) return true
+    const failed = await this.detailRepository.count({
+      where: { notificationRequestId: item.notifyId, status: 'failed' },
+    })
+    await this.notificationService.update(item.notifyId, item.tenantId, {
+      status: failed > 0 ? NotificationStatus.PARTIALLY_COMPLETED : NotificationStatus.COMPLETED,
+      updatedBy: 'delivery-reconciler',
+    })
+    return true
   }
 
   private async ingestionLive(notifyId: string): Promise<boolean> {
@@ -457,13 +541,7 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
    * request's status the way a finishing job would, so the send ends visibly.
    */
   private async giveUp(item: StuckWork, attempts: number): Promise<void> {
-    const owed: FindOptionsWhere<NotificationRequestDetail> = {
-      notificationRequestId: item.notifyId,
-      status: In(IN_FLIGHT_DETAIL_STATUSES),
-      ...(item.kind === 'batch' && { batchId: item.batchId }),
-      ...(item.kind === 'delivery' && { batchId: IsNull(), channel: item.channel }),
-    }
-    await this.detailRepository.update(owed, {
+    await this.detailRepository.update(this.owedRows(item), {
       status: 'failed',
       errorMessage: `Not delivered: the ${item.kind} failed ${attempts} recovery attempt(s)`,
       lastAttemptAt: new Date(),

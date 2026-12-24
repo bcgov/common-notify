@@ -9,8 +9,8 @@ import { minuteOf } from './queue-metrics'
  */
 
 export type ReconcileKind = 'pending' | 'ingestion' | 'scheduled' | 'batch' | 'delivery'
-export type ReconcileAction = 'retried' | 'requeued' | 'gave-up'
-export const RECONCILE_ACTIONS: ReconcileAction[] = ['retried', 'requeued', 'gave-up']
+export type ReconcileAction = 'corrected' | 'retried' | 'requeued' | 'gave-up'
+export const RECONCILE_ACTIONS: ReconcileAction[] = ['corrected', 'retried', 'requeued', 'gave-up']
 
 export interface ReconcilePassRecord {
   at: number
@@ -78,7 +78,12 @@ export async function readReconcileActivity(
     return value
   })
 
-  const counts: Record<ReconcileAction, number> = { retried: 0, requeued: 0, 'gave-up': 0 }
+  const counts: Record<ReconcileAction, number> = {
+    corrected: 0,
+    retried: 0,
+    requeued: 0,
+    'gave-up': 0,
+  }
   for (const minute of minutes as Array<Record<string, string>>) {
     for (const action of RECONCILE_ACTIONS) counts[action] += Number(minute?.[action] ?? 0) || 0
   }

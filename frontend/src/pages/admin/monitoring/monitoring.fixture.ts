@@ -153,6 +153,7 @@ export function snapshot(overrides: Partial<QueueMonitoringData> = {}): QueueMon
       lastPassDurationMs: 35,
       lastPassFound: 4,
       windowMinutes: 60,
+      corrected: 0,
       retried: 1,
       requeued: 3,
       gaveUp: 0,
