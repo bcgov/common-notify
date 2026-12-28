@@ -214,6 +214,37 @@ describe('EmailDeliveryWorker', () => {
       expect(mockNotificationService.update).toHaveBeenCalledTimes(2)
     })
 
+    it('tags the send with its tenant and notification', async () => {
+      initialize({
+        notificationService: mockNotificationService,
+        templatesRepository: mockTemplatesRepository,
+        templatesService: mockTemplatesService,
+        inlineRenderingService: mockInlineRenderingService,
+        attachmentResolverService: mockAttachmentResolverService as AttachmentResolverService,
+        emailAdapter: mockEmailAdapter,
+        requestDetailService: mockRequestDetailService,
+      })
+
+      await processHandler({
+        data: {
+          notifyId: 'notify-123',
+          tenantId: 'tenant-123',
+          channel: NotificationChannel.EMAIL,
+          request: {},
+          payload: {
+            recipients: { to: ['test@example.com'] },
+            content: { subject: 'Test Email', body: 'Test body', bodyType: 'html' },
+          },
+          attempt: 0,
+        },
+        attemptsMade: 0,
+      } as Job<DeliveryJobPayload>)
+
+      expect(mockEmailAdapter.send).toHaveBeenCalledWith(
+        expect.objectContaining({ tags: { tenantId: 'tenant-123', notifyId: 'notify-123' } }),
+      )
+    })
+
     /** One single send, with the tenant's reply-to and (optionally) an event's settings. */
     async function sendWithReplyTo(
       tenantReplyTo: string | null,
@@ -1605,6 +1636,9 @@ describe('EmailDeliveryWorker', () => {
           failed: 0,
         })
         expect(mockEmailAdapter.send).toHaveBeenCalledTimes(2)
+        expect(mockEmailAdapter.send).toHaveBeenCalledWith(
+          expect.objectContaining({ tags: { tenantId: 'tenant-bulk', notifyId: 'notify-bulk' } }),
+        )
         expect(mockRequestDetailService.markRecipientSent).toHaveBeenCalledWith(
           'notify-bulk',
           'notify-bulk-EMAIL-0',

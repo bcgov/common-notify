@@ -196,7 +196,7 @@ export class EmailDeliveryWorker extends DeliveryWorker {
         const { subject, body, bodyType } = content
         const result = await this.sendEmail(
           { recipients: { to: [recipient.address] }, content: { subject, body, bodyType } } as any,
-          notifyId,
+          { notifyId, tenantId },
           settings.replyTo,
         )
         return result.externalId
@@ -262,7 +262,7 @@ export class EmailDeliveryWorker extends DeliveryWorker {
     })
     this.logger.debug(`[${notifyId}] Updated notification status to SENDING`)
 
-    const result = await this.sendEmail(resolved, notifyId, settings.replyTo)
+    const result = await this.sendEmail(resolved, { notifyId, tenantId }, settings.replyTo)
     this.logger.debug(`[${notifyId}] Email sent successfully: ${JSON.stringify(result)}`)
 
     // It has reached the SMTP gateway: the recipients are sent.
@@ -438,7 +438,7 @@ export class EmailDeliveryWorker extends DeliveryWorker {
 
   private async sendEmail(
     payload: EmailPayload,
-    notifyId: string,
+    { notifyId, tenantId }: { notifyId: string; tenantId: string },
     replyTo: string | null,
   ): Promise<{ externalId: string; provider: string }> {
     const attachmentCount = Array.isArray(payload.attachments) ? payload.attachments.length : 0
@@ -450,7 +450,8 @@ export class EmailDeliveryWorker extends DeliveryWorker {
 
     // `from` is never set: the adapters send from their configured default. Reply-to only when
     // there is one, since an explicit undefined is not the same as the field being absent.
-    const prefixed = this.withSubjectPrefix(payload)
+    // Tagged so SES's delivery events and metrics can be traced to the tenant and notification.
+    const prefixed = { ...this.withSubjectPrefix(payload), tags: { tenantId, notifyId } }
     const result = await this.emailAdapter.send(
       (replyTo ? { ...prefixed, replyTo } : prefixed) as any,
     )

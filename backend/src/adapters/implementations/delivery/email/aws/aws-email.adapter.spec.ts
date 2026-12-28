@@ -44,9 +44,13 @@ const channel = (overrides: Record<string, unknown> = {}) =>
 describe('AwsEmailTransport', () => {
   const waitForSlot = vi.fn()
 
-  async function createModule(credentialsDir?: string): Promise<AwsEmailTransport> {
+  async function createModule(
+    credentialsDir?: string,
+    configurationSet?: string,
+  ): Promise<AwsEmailTransport> {
     const get = vi.fn((key: string) => {
       if (key === 'awsEmail.credentialsDir') return credentialsDir
+      if (key === 'awsEmail.configurationSet') return configurationSet
       if (key === 'awsEmail.region') return 'ca-central-1'
       if (key === 'awsEmail.from') return 'notify_noreply@notify.gov.bc.ca'
       return undefined
@@ -145,6 +149,35 @@ describe('AwsEmailTransport', () => {
     expect(input.Destination).toEqual({ ToAddresses: ['x@example.com'] })
     expect(input.FromEmailAddress).toBe('sender@gov.bc.ca')
     expect(input.ReplyToAddresses).toEqual(['reply@gov.bc.ca'])
+  })
+
+  it('tags the message with its tenant and notification', async () => {
+    const transport = await configured()
+
+    await transport.send(channel({ tags: { tenantId: 'tenant-1', notifyId: 'notify-1' } }))
+
+    expect(sentInput().EmailTags).toEqual([
+      { Name: 'tenant_id', Value: 'tenant-1' },
+      { Name: 'notify_id', Value: 'notify-1' },
+    ])
+  })
+
+  it('sends no tags when none are given', async () => {
+    await (await configured()).send(channel())
+
+    expect(sentInput()).not.toHaveProperty('EmailTags')
+  })
+
+  it('names the configured configuration set', async () => {
+    await (await createModule('/run/secrets/aws-email', 'notify-dev')).send(channel())
+
+    expect(sentInput().ConfigurationSetName).toBe('notify-dev')
+  })
+
+  it('sends without a configuration set when none is configured', async () => {
+    await (await configured()).send(channel())
+
+    expect(sentInput()).not.toHaveProperty('ConfigurationSetName')
   })
 
   it('attaches only attach-method files', async () => {

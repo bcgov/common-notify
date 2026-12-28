@@ -191,6 +191,8 @@ export default function configuration() {
       // second; 0 sends unpaced. DEV, TEST and PROD share one account, so their shares must not
       // add up to more than the account's rate.
       sendsPerSecond: Number.parseInt(process.env.AWS_EMAIL_SENDS_PER_SECOND || '1', 10),
+      // This environment's SES configuration set; unset sends without one.
+      configurationSet: process.env.AWS_EMAIL_CONFIGURATION_SET?.trim() || undefined,
     },
 
     // Delivery Adapter Selection

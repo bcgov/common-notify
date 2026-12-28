@@ -6,7 +6,13 @@ import {
   Optional,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { SESv2Client, SendEmailCommand, type Attachment, type Body } from '@aws-sdk/client-sesv2'
+import {
+  SESv2Client,
+  SendEmailCommand,
+  type Attachment,
+  type Body,
+  type MessageTag,
+} from '@aws-sdk/client-sesv2'
 import { transientFromProviderError } from '../../../../delivery-errors'
 import { describeError } from '../../../../../common/utils/describe-error'
 import { toEmailHtml } from '../../../../../services/rendering/email-body-html'
@@ -103,6 +109,14 @@ function toSesAttachments(attachments: SendEmailOptions['attachments']): Attachm
   }))
 }
 
+/** SES echoes these on every event the send raises, and can break its metrics down by them. */
+function toSesTags(tags: NonNullable<SendEmailOptions['tags']>): MessageTag[] {
+  return [
+    { Name: 'tenant_id', Value: tags.tenantId },
+    { Name: 'notify_id', Value: tags.notifyId },
+  ]
+}
+
 /** Amazon SES (the `sesv2` API). */
 @Injectable()
 export class AwsEmailTransport implements IEmailTransport {
@@ -150,14 +164,20 @@ export class AwsEmailTransport implements IEmailTransport {
       return { messageId: `dev-aws-${Date.now()}`, providerResponse: 'logged' }
     }
 
+    // Where SES publishes this send's delivery events and metrics. A name SES doesn't have fails
+    // the send, so it is left off unless configured.
+    const configurationSet = this.configService.get<string>('awsEmail.configurationSet')
+
     const command = new SendEmailCommand({
       FromEmailAddress: from,
+      ...(configurationSet && { ConfigurationSetName: configurationSet }),
       Destination: {
         ToAddresses: message.to,
         ...(message.cc.length > 0 && { CcAddresses: message.cc }),
         ...(message.bcc.length > 0 && { BccAddresses: message.bcc }),
       },
       ...(options.replyTo && { ReplyToAddresses: [options.replyTo] }),
+      ...(options.tags && { EmailTags: toSesTags(options.tags) }),
       Content: {
         Simple: {
           Subject: { Data: message.subject, Charset: 'UTF-8' },

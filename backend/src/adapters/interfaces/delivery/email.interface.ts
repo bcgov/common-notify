@@ -4,6 +4,8 @@ export interface SendEmailOptions {
   body: string
   from?: string
   replyTo?: string
+  /** Identifiers for the provider to echo on its delivery events, where it supports that. */
+  tags?: { tenantId: string; notifyId: string }
   // bodyType determines how adapter should handle the body content:
   // 'text': send as plain text
   // 'markdown': adapter should convert markdown to HTML
