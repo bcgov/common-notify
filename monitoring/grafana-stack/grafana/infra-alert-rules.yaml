@@ -337,6 +337,124 @@ groups:
           description: "Container {{ $labels.container }} in {{ $labels.pod }} ({{ $labels.namespace }}) was OOMKilled in the last 10 minutes. Increase memory limits or investigate a leak."
 
   # =========================================================================
+  # TLS — vanity certificate expiry and chain health (CCP-6890).
+  # Metrics come from the blackbox exporter via the blackbox-tls scrape job
+  # (monitoring/grafana-stack/blackbox/values-tools.yaml). `instance` is the
+  # probed URL, e.g. https://notify.digital.gov.bc.ca.
+  #
+  # WHY THREE RULES AND NOT JUST EXPIRY
+  #   Expiry alerting alone would NOT have caught CCP-6873. Entrust revoked on
+  #   2027-01-10 while our certificate was valid to 2027-02-25, so any
+  #   expiry-keyed alert would have fired 46 days after the certificate stopped
+  #   being trusted. cn-tls-probe-failed is the rule that catches revocation,
+  #   a broken chain, or a hostname mismatch - anything that makes the endpoint
+  #   untrusted while the date still looks fine.
+  # =========================================================================
+  - orgId: 1
+    name: tls
+    folder: Common Notify Infra
+    interval: 5m
+    rules:
+      - uid: cn-tls-expiry-warning
+        title: TLSCertExpiringSoon
+        condition: C
+        noDataState: NoData
+        execErrState: Alerting
+        for: 30m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: |
+                (probe_ssl_earliest_cert_expiry - time()) / 86400
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [30] }
+              refId: C
+        labels:
+          severity: warning
+          service: common-notify
+          component: tls
+        annotations:
+          short: "{{ $labels.instance }} cert expires in under 30 days"
+          summary: "TLS certificate expiring soon: {{ $labels.instance }}"
+          description: "The certificate served by {{ $labels.instance }} expires in fewer than 30 days. Notify's vanity certificate is applied by hand on three Routes and is not issued by cert-manager, so renewal will not happen on its own - order the replacement now."
+
+      - uid: cn-tls-expiry-critical
+        title: TLSCertExpiryCritical
+        condition: C
+        noDataState: NoData
+        execErrState: Alerting
+        for: 30m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: |
+                (probe_ssl_earliest_cert_expiry - time()) / 86400
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [14] }
+              refId: C
+        labels:
+          severity: critical
+          service: common-notify
+          component: tls
+        annotations:
+          short: "{{ $labels.instance }} cert expires in under 14 days"
+          summary: "TLS certificate expiry critical: {{ $labels.instance }}"
+          description: "The certificate served by {{ $labels.instance }} expires in fewer than 14 days. Replacing it means editing spec.tls on the Route in each namespace - see CCP-6873 for the procedure."
+
+      - uid: cn-tls-probe-failed
+        title: TLSProbeFailed
+        condition: C
+        noDataState: NoData
+        execErrState: Alerting
+        for: 15m
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: |
+                min by (instance) (probe_success)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+              refId: C
+        labels:
+          severity: critical
+          service: common-notify
+          component: tls
+        annotations:
+          short: "{{ $labels.instance }} HTTPS probe failing"
+          summary: "HTTPS probe failing: {{ $labels.instance }}"
+          description: "The blackbox probe of {{ $labels.instance }} is failing with TLS verification enabled. Causes include a revoked certificate, an incomplete chain (the first SwissSign install served only leaf plus intermediate and broke older trust stores until the cross-signed root was added), a hostname mismatch, or the site being down. This is the rule that catches a certificate becoming untrusted while its expiry date still looks fine."
+
+  # =========================================================================
   # NOTIFY API — 5xx rate & latency, from the app /api/metrics scrape
   # (express-prom-bundle: http_request_duration_seconds{status_code,method,path}).
   # These fire only on ACTUAL traffic — no traffic means the *_count rate is 0,

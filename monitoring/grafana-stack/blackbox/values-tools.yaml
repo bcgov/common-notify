@@ -1,0 +1,52 @@
+# Blackbox exporter — supplies probe_ssl_earliest_cert_expiry and probe_success for
+# Notify's three vanity hostnames, which nothing else can observe: the certificate is
+# applied inline on hand-edited Routes, so there is no cert-manager issuer to export
+# status from (CCP-6890). Scraped by the blackbox-tls job in ../prometheus/values-tools.yaml.
+
+fullnameOverride: blackbox
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 50m
+    memory: 64Mi
+
+# The chart hardcodes runAsUser/runAsGroup 1000, which the restricted SCC rejects:
+# f6bc3f-tools is allocated 1018580000/10000. Null them and let OpenShift assign,
+# exactly as ../prometheus/values-tools.yaml does.
+podSecurityContext:
+  runAsUser: null
+  runAsGroup: null
+  fsGroup: null
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  runAsUser: null
+  runAsGroup: null
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ['ALL']
+  readOnlyRootFilesystem: true
+
+serviceAccount:
+  create: true
+
+config:
+  modules:
+    # TLS verification is left at its default (on): a chain that fails to validate
+    # must fail the probe, since that is the fault being watched for.
+    http_2xx_tls:
+      prober: http
+      timeout: 10s
+      http:
+        valid_http_versions: ['HTTP/1.1', 'HTTP/2.0']
+        valid_status_codes: [200]
+        method: GET
+        follow_redirects: true
+        preferred_ip_protocol: ip4
