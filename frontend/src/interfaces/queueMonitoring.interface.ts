@@ -156,8 +156,11 @@ export interface ReconcilerStats {
   lastPassDurationMs: number | null
   lastPassFound: number | null
   windowMinutes: number
-  /** Items whose delivered rows were still marked in flight, and were marked sent instead of re-sent. */
-  corrected: number
+  /**
+   * Items whose delivered rows were still marked in flight, and were marked sent instead of re-sent.
+   * Absent from a backend pod older than the frontend, as during a rolling deploy.
+   */
+  corrected?: number
   retried: number
   requeued: number
   gaveUp: number

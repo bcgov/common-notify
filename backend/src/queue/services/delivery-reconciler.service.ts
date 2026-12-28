@@ -10,7 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm'
 import { ConfigService } from '@nestjs/config'
 import { FindOptionsWhere, In, IsNull, Not, Repository } from 'typeorm'
 import { randomUUID } from 'node:crypto'
-import type { Queue } from 'bullmq'
+import type { Job, Queue } from 'bullmq'
 import type Redis from 'ioredis'
 import { NotificationRequestDetail } from '../../api/notification/entities/notification-request-detail.entity'
 import { NotificationRequest } from '../../api/notification/entities/notification-request.entity'
@@ -380,22 +380,26 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
       return [...done, 'retried']
     }
 
-    // Finished or gone while work is still owed: replace it.
-    if (job) await job.remove().catch(() => undefined)
-    if (item.kind === 'batch') {
-      const { data, priority } = await this.rebuildBatchJob(item)
-      await queue.add(queue.name, data, {
-        jobId: item.jobId,
-        ...DELIVERY_JOB_OPTIONS,
-        priority,
-      })
-    } else {
-      await this.reingest(item)
-    }
+    await this.replaceJob(item, queue, job)
     this.logger.warn(
       `[${item.notifyId}] Re-queued ${item.kind} ${item.jobId} with no job (recovery ${attempt}/${MAX_RECOVERY_ATTEMPTS})`,
     )
     return [...done, 'requeued']
+  }
+
+  /** Finished or gone while work is still owed: replace it. */
+  private async replaceJob(item: StuckWork, queue: Queue, job: Job | undefined): Promise<void> {
+    if (job) await job.remove().catch(() => undefined)
+    if (item.kind !== 'batch') {
+      await this.reingest(item)
+      return
+    }
+    const { data, priority } = await this.rebuildBatchJob(item)
+    await queue.add(queue.name, data, {
+      jobId: item.jobId,
+      ...DELIVERY_JOB_OPTIONS,
+      priority,
+    })
   }
 
   /** The rows a batch or plain-send item still owes. */
@@ -452,7 +456,29 @@ export class DeliveryReconcilerService implements OnApplicationBootstrap, OnModu
       status: failed > 0 ? NotificationStatus.PARTIALLY_COMPLETED : NotificationStatus.COMPLETED,
       updatedBy: 'delivery-reconciler',
     })
+    if (failed > 0) await this.logSettledWithFailures(item, failed)
     return true
+  }
+
+  /**
+   * The failure line a finishing job writes when it settles a request short of COMPLETED, which
+   * the channel's sending-failures alert counts. No success line: the worker wrote one when the
+   * provider accepted the message, and a second would count that send twice.
+   */
+  private async logSettledWithFailures(item: StuckWork, failed: number): Promise<void> {
+    if (item.channel !== NotificationChannel.EMAIL && item.channel !== NotificationChannel.SMS)
+      return
+    const sent = await this.detailRepository.count({
+      where: { notificationRequestId: item.notifyId, status: 'sent' },
+    })
+    this.structuredLogger?.logNotificationFailure(
+      item.notifyId,
+      item.tenantId,
+      item.channel === NotificationChannel.EMAIL ? 'email' : 'sms',
+      `${failed} of ${failed + sent} recipients failed`,
+      undefined,
+      DeliveryReconcilerService.name,
+    )
   }
 
   private async ingestionLive(notifyId: string): Promise<boolean> {

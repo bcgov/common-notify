@@ -88,7 +88,7 @@ const ReconcilerSection: FC<ReconcilerSectionProps> = ({ reconciler, now }) => {
           />
           <StatTile
             label="Corrected"
-            value={reconciler.corrected.toLocaleString()}
+            value={(reconciler.corrected ?? 0).toLocaleString()}
             hint={windowLabel}
           />
           <StatTile

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Job, Queue } from 'bullmq'
 import type Redis from 'ioredis'
 import { In, IsNull, Not, type Repository } from 'typeorm'
@@ -417,6 +417,10 @@ describe('DeliveryReconcilerService', () => {
       errorLog = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     })
 
+    afterEach(() => {
+      errorLog.mockRestore()
+    })
+
     it('marks a batch delivered rows sent instead of rebuilding it, and says so loudly', async () => {
       const { service, detailRepository, queue, redis } = setup({ job: null })
       detailRepository.update.mockResolvedValueOnce({ affected: 2 })
@@ -480,7 +484,13 @@ describe('DeliveryReconcilerService', () => {
     })
 
     it('settles a request still marked in progress once nothing is owed', async () => {
-      const { service, detailRepository, requestRepository, notificationService } = setup({
+      const {
+        service,
+        detailRepository,
+        requestRepository,
+        notificationService,
+        structuredLogger,
+      } = setup({
         job: null,
       })
       detailRepository.update.mockResolvedValueOnce({ affected: 2 })
@@ -492,18 +502,26 @@ describe('DeliveryReconcilerService', () => {
         status: NotificationStatus.COMPLETED,
         updatedBy: 'delivery-reconciler',
       })
+      expect(structuredLogger.logNotificationFailure).not.toHaveBeenCalled()
     })
 
     it('settles as partially completed when some of the request failed', async () => {
-      const { service, detailRepository, requestRepository, notificationService } = setup({
+      const {
+        service,
+        detailRepository,
+        requestRepository,
+        notificationService,
+        structuredLogger,
+      } = setup({
         job: null,
       })
       detailRepository.update.mockResolvedValueOnce({ affected: 2 })
-      // Owed by the batch, in flight on the request, then failed on the request.
+      // Owed by the batch, in flight on the request, failed on the request, then sent on it.
       detailRepository.count
         .mockResolvedValueOnce(0)
         .mockResolvedValueOnce(0)
         .mockResolvedValueOnce(3)
+        .mockResolvedValueOnce(5)
       requestRepository.findOne.mockResolvedValue({ ...storedRequest, status: 'processing' })
 
       await service.reconcile()
@@ -512,6 +530,15 @@ describe('DeliveryReconcilerService', () => {
         status: NotificationStatus.PARTIALLY_COMPLETED,
         updatedBy: 'delivery-reconciler',
       })
+      // The line the sending-failures alert counts, as a finishing merge batch would write it.
+      expect(structuredLogger.logNotificationFailure).toHaveBeenCalledWith(
+        'req-1',
+        'tenant-1',
+        'email',
+        '3 of 8 recipients failed',
+        undefined,
+        'DeliveryReconcilerService',
+      )
     })
 
     it('leaves the status of a request that already finished alone', async () => {
