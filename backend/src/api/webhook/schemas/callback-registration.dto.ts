@@ -39,9 +39,9 @@ export class CallbackRegistrationRequest {
 
   @ApiPropertyOptional({
     description:
-      'Shared secret. When set, each call carries an HMAC of the body in X-Webhook-Signature so ' +
-      'you can verify it came from Notify. The secret itself is never sent - to authenticate ' +
-      'Notify to your endpoint, put a token in headers.Authorization instead.',
+      'Shared secret used to sign each call, so you can verify it came from Notify. The signature ' +
+      'is the hex HMAC-SHA256 of the raw request body, sent with a `sha256=` prefix: ' +
+      '`X-Webhook-Signature: sha256=1b3ef34b...b7c450fb`.',
     example: 's3cr3t-value-you-generate',
     maxLength: CALLBACK_SECRET_MAX_BYTES,
   })
