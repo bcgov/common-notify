@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common'
 import type { Job, Queue } from 'bullmq'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { IngestionWorker } from './ingestion.worker'
-import { IngestionJobPayload, DeliveryJobPayload } from '../queue.types'
+import { IngestionJobPayload, DeliveryJobPayload, NotifyRequest } from '../queue.types'
 import { NotificationChannel } from '../../enum/notification-channel.enum'
 import { NotificationStatus } from '../../enum/notification-status.enum'
 import { AttachmentService } from '../../api/attachment/attachment.service'
@@ -19,7 +19,8 @@ import {
   IN_FLIGHT_DETAIL_STATUSES,
   NotificationRequestDetailService,
 } from '../../api/notification/notification-request-detail.service'
-import { FindOperator } from 'typeorm'
+import { FindOperator, type Repository } from 'typeorm'
+import type { NotificationRequestDetail } from '../../api/notification/entities/notification-request-detail.entity'
 
 describe('IngestionWorker', () => {
   let mockEmailQueue: Partial<Queue<DeliveryJobPayload>>
@@ -457,7 +458,7 @@ describe('IngestionWorker', () => {
               content: { subject: 'S', body: 'B' },
             },
             sms: { recipients: { to: ['+12505550123'] }, content: { body: 'B' } },
-          } as any,
+          } as NotifyRequest,
         },
       } as Job<IngestionJobPayload>)
 
@@ -993,21 +994,25 @@ describe('IngestionWorker', () => {
       let details: NotificationRequestDetailService
       let requestStatus: string | undefined
 
-      function test(operator: FindOperator<unknown>, actual: unknown): boolean {
+      function matchesOperator(operator: FindOperator<unknown>, actual: unknown): boolean {
         switch (operator.type) {
           case 'in':
             return (operator.value as unknown[]).includes(actual)
           case 'isNull':
             return actual == null
           case 'not':
-            return operator.child ? !test(operator.child, actual) : actual !== operator.value
+            return operator.child
+              ? !matchesOperator(operator.child, actual)
+              : actual !== operator.value
           default:
             throw new Error(`Unsupported operator in test repository: ${operator.type}`)
         }
       }
       const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
         Object.entries(where).every(([key, expected]) =>
-          expected instanceof FindOperator ? test(expected, row[key]) : row[key] === expected,
+          expected instanceof FindOperator
+            ? matchesOperator(expected, row[key])
+            : row[key] === expected,
         )
 
       /** What the email delivery worker records once the SMTP gateway accepts the message. */
@@ -1031,7 +1036,7 @@ describe('IngestionWorker', () => {
                 recipients: { to: ['a@example.com', 'b@example.com'] },
                 content: { subject: 'S', body: 'B' },
               },
-            } as any,
+            } as NotifyRequest,
           },
         } as Job<IngestionJobPayload>)
 
@@ -1051,7 +1056,10 @@ describe('IngestionWorker', () => {
             rows.filter((row) => matches(row, where)).forEach((row) => Object.assign(row, values))
           },
         }
-        details = new NotificationRequestDetailService(repository as any, {} as TenantsService)
+        details = new NotificationRequestDetailService(
+          repository as unknown as Repository<NotificationRequestDetail>,
+          {} as TenantsService,
+        )
         mockNotificationService.update.mockImplementation(
           async (_id: string, _tenant: string, { status }: { status: string }) => {
             requestStatus = status
@@ -1070,7 +1078,7 @@ describe('IngestionWorker', () => {
       it('keeps the rows sent when delivery finishes the moment its job is queued', async () => {
         vi.mocked(mockEmailQueue.add!).mockImplementation(async () => {
           await deliver()
-          return { id: 'email-job-1' } as any
+          return { id: 'email-job-1' } as Job<DeliveryJobPayload>
         })
 
         await ingest()
