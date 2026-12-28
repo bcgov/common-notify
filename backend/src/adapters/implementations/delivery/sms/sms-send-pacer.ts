@@ -22,10 +22,12 @@ const CONNECT_WAIT_MS = 2000
 const INTERVAL_HEADROOM = 1.25
 
 /**
- * The longest a send waits for its number's slot. Each worker holds one slot at a time, so the
- * wait is normally at most (workers on every pod / rate); this only trips on a misconfiguration.
+ * The longest a send waits for its number's slot, per message part: a 4-part message may wait
+ * up to 120s. Each worker holds one slot at a time, so the wait is normally at most (workers on
+ * every pod x parts / rate); scaling by parts keeps long messages from tripping a cap sized for
+ * short ones. A short send queued behind long ones can still trip it and is retried.
  */
-const MAX_WAIT_MS = 30_000
+const MAX_WAIT_MS_PER_PART = 30_000
 
 /**
  * Reserve the number's next free send slot, on Redis's clock so every pod agrees. Returns the
@@ -67,13 +69,22 @@ export class SmsSendPacer implements OnModuleInit, OnModuleDestroy {
     this.redis = createSendPathRedisClient(redisConfig, SmsSendPacer.name)
   }
 
-  /** Wait for `from`'s next send slot. Throws SmsPacingError if it is too far off. */
-  async waitForSlot(from: string): Promise<void> {
+  /**
+   * Wait for `from`'s next send slot. AWS counts its per-second limit in message parts, so a
+   * message of `parts` segments takes that many slots. Throws SmsPacingError if it is too far off.
+   */
+  async waitForSlot(from: string, parts = 1): Promise<void> {
     if (!this.redis) return
     let waitMs: number
     try {
       waitMs = Number(
-        await this.redis.eval(RESERVE_SCRIPT, 1, smsPaceKey(from), this.intervalMs, MAX_WAIT_MS),
+        await this.redis.eval(
+          RESERVE_SCRIPT,
+          1,
+          smsPaceKey(from),
+          this.intervalMs * parts,
+          MAX_WAIT_MS_PER_PART * parts,
+        ),
       )
     } catch (error) {
       this.logger.warn(`SMS pacing unavailable, sending unpaced: ${describeError(error)}`)

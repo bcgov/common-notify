@@ -35,14 +35,14 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function renderSwitcher() {
+function renderSwitcher(tenants: Tenant[] = [tenantA, tenantB, tenantC]) {
   const store = configureStore({
     reducer: { user: userReducer, tenant: tenantReducer, cstar: cstarReducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(tenantGuardMiddleware),
     preloadedState: {
-      tenant: { selectedTenant: tenantA, showTenantModal: false },
+      tenant: { selectedTenant: tenants[0] ?? null, showTenantModal: false },
       cstar: {
-        tenants: [tenantA, tenantB, tenantC],
+        tenants,
         isLoading: false,
         hasLoaded: true,
         error: null,
@@ -66,6 +66,27 @@ describe('TenantSwitcher', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     localStorage.clear()
+  })
+
+  it('shows the current tenant when the user has only one tenant', () => {
+    renderSwitcher([tenantA])
+
+    expect(screen.getByRole('button', { name: /Tenant/ })).toHaveTextContent('Tenant A')
+  })
+
+  it('does not fetch roles or redirect when the only tenant is picked again', async () => {
+    renderSwitcher([tenantA])
+
+    await switchTo(tenantA)
+
+    expect(cstarApi.fetchUserRoles).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('renders nothing when the user has no tenants', () => {
+    renderSwitcher([])
+
+    expect(screen.queryByRole('button', { name: /Tenant/ })).not.toBeInTheDocument()
   })
 
   it('goes home when the user has roles in the new tenant', async () => {

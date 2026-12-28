@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, userEvent, waitFor, fireEvent, within } from '@/test-utils'
+import { render, screen, userEvent, waitFor, within } from '@/test-utils'
 import reducer, { setAdminFilter, setAdminSearch, setAdminSort } from '@/redux/slices/usage.slice'
 import { showErrorToast, showSuccessToast } from '@/redux/utils/toastUtils'
 import AdminUsage from './AdminUsage'
-import { updateTenantLimits } from '@/redux/thunks/usage.thunks'
-import type * as UsageThunks from '@/redux/thunks/usage.thunks'
 import { getAdminUsageSummary, setTenantSending } from '@/api/usage.api'
 import type * as UsageApi from '@/api/usage.api'
 
@@ -13,16 +11,10 @@ vi.mock('@/api/usage.api', async (importOriginal) => ({
   getAdminUsageSummary: vi.fn(),
   setTenantSending: vi.fn(),
 }))
-vi.mock('@/redux/thunks/usage.thunks', async (importOriginal) => {
-  const actual = await importOriginal<typeof UsageThunks>()
-  return { ...actual, updateTenantLimits: vi.fn(actual.updateTenantLimits) }
-})
-
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   dispatch: vi.fn(),
   admin: true,
-  save: vi.fn(),
 }))
 vi.mock('@/redux/hooks', () => ({
   useAppSelector: (select: (state: unknown) => unknown) => select(mocks.state),
@@ -35,6 +27,8 @@ vi.mock('@/redux/utils/toastUtils', () => ({ showErrorToast: vi.fn(), showSucces
 const row = {
   tenantId: 'tenant',
   tenantName: 'Test Tenant',
+  ministryName: null,
+  description: null,
   sendingEnabled: true,
   disabledReason: null,
   disabledAt: null,
@@ -71,8 +65,6 @@ describe('AdminUsage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.admin = true
-    mocks.save.mockResolvedValue(undefined)
-    mocks.dispatch.mockReturnValue({ unwrap: () => mocks.save() })
     vi.mocked(getAdminUsageSummary).mockResolvedValue({
       tenants: 42,
       sentThisFiscalYear: 30,
@@ -108,7 +100,7 @@ describe('AdminUsage', () => {
     setup()
     expect(screen.getAllByText('No tenants found.')[0]).toBeInTheDocument()
   })
-  it('shows a channel with no limits as unset, with nothing to edit', async () => {
+  it('keeps sending actions for a channel without editable limits', async () => {
     const unset = {
       ...row,
       dailyLimit: null,
@@ -127,61 +119,82 @@ describe('AdminUsage', () => {
     const cells = within(tenantRow)
       .getAllByRole('cell')
       .map((cell) => cell.textContent)
-    expect(cells).toEqual([
-      'Test Tenant',
-      'Enabled',
-      'EnabledDefault number',
-      'SMS',
-      'SMS: Never',
-      'SMS: —No full month of sending yet',
-      'SMS: 0',
-      'SMS: 0 / Not set',
-      'SMS: 0 / Not set',
-      '',
-    ])
+    expect(cells).toEqual(['Test Tenant', '—', '—', 'Enabled', 'SMS', ''])
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Test Tenant' }))
     expect(await screen.findByRole('menuitem', { name: 'Disable sending' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /limits/ })).not.toBeInTheDocument()
   })
-  it('shows a tenant once, with each channel on its own line in every column', () => {
-    setup({ adminRows: [{ ...row, channel: 'EMAIL', usedToday: 7 }, row], adminCount: 1 })
+  it('shows one tenant row with badges for each channel', () => {
+    setup({ adminRows: [{ ...row, channel: 'EMAIL' }, row], adminCount: 1 })
     expect(screen.getAllByRole('row', { name: /Test Tenant/ })).toHaveLength(1)
-    const tenantRow = screen.getByRole('row', { name: /Test Tenant/ })
-    const daily = within(tenantRow).getAllByRole('cell')[7]
-    expect(
-      within(daily)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Email: 7 / 100 (7%)', 'SMS: 20 / 100 (20%)'])
+    const channel = within(screen.getByRole('row', { name: /Test Tenant/ })).getAllByRole('cell')[4]
+    expect(within(channel).getByText('Email')).toBeInTheDocument()
+    expect(within(channel).getByText('SMS')).toBeInTheDocument()
   })
-  it('shows whether each tenant may send SMS and the number it sends from', () => {
-    setup({
-      adminRows: [
-        row,
-        {
-          ...row,
-          tenantId: 'other',
-          tenantName: 'Other Tenant',
-          smsEnabled: false,
-          smsFromNumber: '+15814360804',
-        },
-      ],
-      adminCount: 2,
-    })
-    const smsCell = (tenant: RegExp) =>
-      within(screen.getByRole('row', { name: tenant })).getAllByRole('cell')[2].textContent
-    expect(screen.getByRole('columnheader', { name: /SMS/ })).toBeInTheDocument()
-    expect(smsCell(/Test Tenant/)).toBe('EnabledDefault number')
-    expect(smsCell(/Other Tenant/)).toBe('Disabled+15814360804')
-  })
-  it('shows when each channel last sent and its monthly average', () => {
+  it('renders the design column order without the old usage and SMS columns', () => {
     setup({ adminRows: [row], adminCount: 1 })
-    const tenantRow = screen.getByRole('row', { name: /Test Tenant/ })
-    const lastSent = within(tenantRow).getByText('3 days ago')
-    expect(lastSent.tagName).toBe('TIME')
-    expect(lastSent).toHaveAttribute('dateTime', row.lastSentAt)
-    expect(within(tenantRow).getByText('1,240')).toBeInTheDocument()
-    expect(within(tenantRow).getByText('12 (0.4%)')).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Tenant',
+      'Ministry',
+      'Tenant description',
+      'Tenant status',
+      'Channel',
+      'Action',
+    ])
+    expect(screen.getByRole('button', { name: 'Column options for Ministry' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Column options for Tenant description' }),
+    ).toBeInTheDocument()
+  })
+  it.each([
+    ['Tenant', 'tenantName'],
+    ['Ministry', 'ministryName'],
+    ['Tenant description', 'description'],
+  ])('offers alphabetical sorting for %s', async (label, field) => {
+    setup({ adminRows: [row], adminCount: 1 })
+    for (const [option, sortOrder] of [
+      ['A to Z', 'asc'],
+      ['Z to A', 'desc'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name: `Column options for ${label}` }))
+      await userEvent.click(screen.getByRole('menuitem', { name: option }))
+      expect(mocks.dispatch).toHaveBeenLastCalledWith(setAdminSort({ sortBy: field, sortOrder }))
+    }
+  })
+  it('marks the active text sort and clears it when selected again', async () => {
+    setup({ adminRows: [row], adminCount: 1, adminSortBy: 'ministryName', adminSortOrder: 'asc' })
+    expect(screen.getByRole('columnheader', { name: /Ministry/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Column options for Ministry' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'A to Z' }))
+    expect(mocks.dispatch).toHaveBeenLastCalledWith(setAdminSort({ sortBy: null, sortOrder: null }))
+  })
+  it('renders API ministry and description with two-line truncation and full text titles', () => {
+    const ministryName = 'Children and Family Development'
+    const description =
+      'Manages emergency alerts and important public safety notifications. '.repeat(10)
+    setup({ adminRows: [{ ...row, ministryName, description }], adminCount: 1 })
+    const tenant = within(screen.getByRole('row', { name: /Test Tenant/ }))
+    const ministry = tenant.getByTitle(ministryName)
+    const detail = tenant.getByTitle(description.trim())
+    expect(ministry).toHaveTextContent(ministryName)
+    expect(detail).toHaveTextContent(description.trim())
+    for (const cell of [ministry, detail]) {
+      expect(cell.style.display).toBe('-webkit-box')
+      expect(cell.style.webkitLineClamp).toBe('2')
+      expect(cell.style.overflow).toBe('hidden')
+    }
+    expect(tenant.getAllByRole('cell')[0]).toHaveTextContent('Test Tenant')
+  })
+  it.each([null, '', '   '])('shows an em dash for absent metadata: %j', (value) => {
+    setup({ adminRows: [{ ...row, ministryName: value, description: value }], adminCount: 1 })
+    const cells = within(screen.getByRole('row', { name: /Test Tenant/ })).getAllByRole('cell')
+    expect(cells[1]).toHaveTextContent('—')
+    expect(cells[2]).toHaveTextContent('—')
+    expect(cells[1].querySelector('[title]')).toBeNull()
+    expect(cells[2].querySelector('[title]')).toBeNull()
   })
   it('shows loading instead of empty content', () => {
     setup({ adminLoading: true })
@@ -191,44 +204,6 @@ describe('AdminUsage', () => {
   it('shows failed loads', () => {
     setup({ adminError: 'Service unavailable' })
     expect(screen.getByRole('alert')).toHaveTextContent('Service unavailable')
-  })
-  it('allows authorized users to edit and save', async () => {
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Daily maximum' }), {
-      target: { value: '60' },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(showSuccessToast).toHaveBeenCalled())
-    expect(updateTenantLimits).toHaveBeenCalledWith({
-      tenantId: 'tenant',
-      channel: 'SMS',
-      dailyLimit: 60,
-      annualLimit: 1000,
-    })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-  it('validates numeric input without saving', async () => {
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Daily maximum' }), {
-      target: { value: '0' },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(showErrorToast).toHaveBeenCalled()
-    expect(mocks.save).not.toHaveBeenCalled()
-  })
-  it.each(['Save unavailable', new Error('failure')])('reports save errors: %s', async (error) => {
-    mocks.save.mockRejectedValue(error)
-    setup({ adminRows: [row], adminCount: 1 })
-    await chooseAction('Test Tenant', 'Edit SMS limits')
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() =>
-      expect(showErrorToast).toHaveBeenCalledWith(
-        typeof error === 'string' ? error : 'Failed to update limits',
-      ),
-    )
-    expect(screen.getByRole('spinbutton', { name: 'Daily maximum' })).toBeInTheDocument()
   })
   it('commits a trimmed tenant search when Search is pressed', async () => {
     setup({ adminRows: [row], adminCount: 1 })
@@ -280,35 +255,14 @@ describe('AdminUsage', () => {
       setAdminFilter({ field: 'channel', values: ['SMS'] }),
     )
   })
-  it('filters to disabled tenants from the Sending column', async () => {
+  it('filters to disabled tenants from the Tenant status column', async () => {
     setup({ adminRows: [row], adminCount: 1 })
-    await userEvent.click(screen.getByRole('button', { name: 'Column options for Sending' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Column options for Tenant status' }))
     await userEvent.click(screen.getByRole('menuitem', { name: /Filter by/ }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Disabled' }))
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
     expect(mocks.dispatch).toHaveBeenCalledWith(
       setAdminFilter({ field: 'status', values: ['disabled'] }),
-    )
-  })
-  it.each([
-    ['Failed (30 days)', 'failedLast30Days'],
-    ['Daily', 'usedToday'],
-    ['Annual (fiscal year)', 'usedThisYear'],
-  ])('sorts tenants by %s', async (column, sortBy) => {
-    setup({ adminRows: [row], adminCount: 1 })
-    await userEvent.click(screen.getByRole('button', { name: `Column options for ${column}` }))
-    await userEvent.click(screen.getByRole('menuitem', { name: /High to Low/ }))
-    expect(mocks.dispatch).toHaveBeenCalledWith(setAdminSort({ sortBy, sortOrder: 'desc' }))
-  })
-  it('marks the sorted column', () => {
-    setup({ adminRows: [row], adminCount: 1, adminSortBy: 'usedToday', adminSortOrder: 'asc' })
-    expect(screen.getByRole('columnheader', { name: /Daily/ })).toHaveAttribute(
-      'aria-sort',
-      'ascending',
-    )
-    expect(screen.getByRole('columnheader', { name: /Annual/ })).toHaveAttribute(
-      'aria-sort',
-      'none',
     )
   })
   it('offers to clear a channel filter that matches no tenants', async () => {
@@ -341,22 +295,18 @@ describe('AdminUsage', () => {
       vi.mocked(setTenantSending).mockResolvedValue({ sendingEnabled: false })
     })
 
-    it('offers each channel with limits and the sending toggle in one menu', async () => {
+    it('keeps limit editing on monitoring and offers only the sending toggle', async () => {
       setup({ adminRows: [emailRow, row], adminCount: 1 })
       await userEvent.click(screen.getByRole('button', { name: 'Actions for Test Tenant' }))
       const items = await screen.findAllByRole('menuitem')
-      expect(items.map((item) => item.textContent)).toEqual([
-        'Edit Email limits',
-        'Edit SMS limits',
-        'Disable sending',
-      ])
+      expect(items.map((item) => item.textContent)).toEqual(['Disable sending'])
     })
 
     it('marks a disabled tenant, with why, who and when on separate lines', async () => {
       setup({ adminRows: [disabledRow], adminCount: 1 })
       const sending = within(screen.getByRole('row', { name: /Test Tenant/ })).getAllByRole(
         'cell',
-      )[1]
+      )[3]
       expect(within(sending).getByText('Disabled')).toBeInTheDocument()
       expect(within(sending).getByText('Unpaid invoice')).toBeInTheDocument()
       expect(within(sending).getByText('By Pat Admin')).toBeInTheDocument()

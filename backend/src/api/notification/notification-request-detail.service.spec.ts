@@ -73,6 +73,17 @@ describe('NotificationRequestDetailService', () => {
       expect(values).toMatchObject({ status: 'sending' })
     })
 
+    it('markProcessing moves only rows not yet picked up, never a sent or failed one', async () => {
+      await service.markProcessing('request-1')
+
+      const [where, values] = detailRepository.update.mock.calls[0]
+      expect(where.notificationRequestId).toBe('request-1')
+      const status = where.status as FindOperator<string>
+      expect(status.type).toBe('in')
+      expect(status.value).toEqual(['pending', 'queued'])
+      expect(values).toMatchObject({ status: 'processing' })
+    })
+
     it('findSentAddresses returns the addresses a previous attempt delivered', async () => {
       detailRepository.find.mockResolvedValue([
         { recipientAddress: '+12505550101' },

@@ -37,6 +37,7 @@ const EditModal: FC<EditModalProps> = ({
       isIconHidden
       isCloseable
       title={title}
+      aria-label={title}
       buttons={
         <>
           <Button variant="tertiary" onPress={onClose} isDisabled={isSaving}>

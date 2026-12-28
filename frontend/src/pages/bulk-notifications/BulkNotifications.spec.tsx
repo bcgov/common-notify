@@ -789,7 +789,9 @@ describe('BulkNotifications', () => {
     )
     await screen.findByText('All required data passed validation.')
 
-    expect(screen.queryByText(/needs the Template Editor or Tenant Administrator role/i)).toBeNull()
+    expect(
+      screen.queryByText(/needs the Notify Template Editor or Notify Operations Admin role/i),
+    ).toBeNull()
     expect(screen.getByRole('button', { name: 'Send notifications' })).toBeEnabled()
   })
 
@@ -804,7 +806,7 @@ describe('BulkNotifications', () => {
     await screen.findByText('All required data passed validation.')
 
     expect(
-      screen.getByText(/needs the Template Editor or Tenant Administrator role/i),
+      screen.getByText(/needs the Notify Template Editor or Notify Operations Admin role/i),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send notifications' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Download sample CSV' })).toBeEnabled()

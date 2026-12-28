@@ -1,17 +1,10 @@
 import { describe, it, expect } from 'vitest'
+import MonitorTenantUsage from '@/pages/admin/MonitorTenantUsage'
 import { Route } from './usage'
 
 describe('/admin/usage', () => {
-  it('sends old Usage & Limits links to Manage Tenants', () => {
-    let thrown: unknown
-    try {
-      Route.options.beforeLoad!({} as never)
-    } catch (error) {
-      thrown = error
-    }
-    expect((thrown as { options: unknown }).options).toMatchObject({
-      to: '/admin/tenants',
-      replace: true,
-    })
+  it('renders monitoring rather than redirecting to Manage tenants', () => {
+    expect(Route.options.component).toBe(MonitorTenantUsage)
+    expect(Route.options.beforeLoad).toBeUndefined()
   })
 })

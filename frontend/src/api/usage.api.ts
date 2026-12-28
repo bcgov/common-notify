@@ -45,6 +45,8 @@ export interface UpdateThresholdRequest {
 export interface AdminTenantUsageRow {
   tenantId: string
   tenantName: string
+  ministryName: string | null
+  description: string | null
   channel: string
   /** The limit fields are null when the tenant has no limit configured on this channel. */
   rateLimitPerMinute: number | null

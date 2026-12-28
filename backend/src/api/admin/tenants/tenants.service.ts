@@ -214,10 +214,14 @@ export class TenantsService {
   async upsertFromCstar(cstarTenant: {
     id: string
     name: string
+    ministryName?: string | null
+    description?: string | null
     slug?: string
     status?: string
   }): Promise<Tenant> {
     const { id: externalId, name, slug, status } = cstarTenant
+    const ministryName = cstarTenant.ministryName ?? null
+    const description = cstarTenant.description ?? null
 
     try {
       // Check if tenant already exists by external ID (CSTAR id)
@@ -226,7 +230,13 @@ export class TenantsService {
       if (existing) {
         // Only the fields CSTAR owns. Saving the whole entity would also write back the status it
         // was loaded with, undoing an admin's disable made in the meantime.
-        const changes = { name, slug: slug || existing.slug, updatedAt: new Date() }
+        const changes = {
+          name,
+          ministryName,
+          description,
+          slug: slug || existing.slug,
+          updatedAt: new Date(),
+        }
         await this.tenantRepository.update(existing.id, changes)
         this.logger.debug(`Updated tenant from CSTAR: ${name} (externalId: ${externalId})`)
         return Object.assign(existing, changes)
@@ -244,6 +254,8 @@ export class TenantsService {
         return this.upsertFromCstar({
           id: externalId,
           name,
+          ministryName,
+          description,
           slug: finalSlug,
           status,
         })
@@ -252,6 +264,8 @@ export class TenantsService {
       const tenant = this.tenantRepository.create({
         externalId,
         name,
+        ministryName,
+        description,
         slug: tenantSlug,
         status: status || 'active',
         createdBy: 'CSTAR_SYNC',

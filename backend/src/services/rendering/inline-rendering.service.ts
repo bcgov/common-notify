@@ -20,11 +20,14 @@ export class InlineRenderingService {
    * Render email content inline with the specified renderer
    * @param content Content object with body, subject, and renderer
    * @param params Template variables for rendering
+   * @param options.keepParamShapes Pass params to the renderer as they are, keeping nested objects
+   *   and lists, as a stored template is rendered. Otherwise they are flattened to strings.
    * @returns Rendered email with subject and body
    */
   async renderEmail(
     content: NotifyContent,
     params: Record<string, unknown> = {},
+    options: { keepParamShapes?: boolean } = {},
   ): Promise<RenderedEmail> {
     if (!content.renderer) {
       throw new Error('Renderer must be specified in content for inline rendering')
@@ -43,7 +46,9 @@ export class InlineRenderingService {
     }
 
     // Convert params to strings (template renderers expect string values)
-    const stringParams = this.normalizeParams(params, content.renderer)
+    const stringParams = options.keepParamShapes
+      ? params
+      : this.normalizeParams(params, content.renderer)
 
     const rendered = await renderer.renderEmail({
       template: inlineTemplate,
@@ -67,11 +72,14 @@ export class InlineRenderingService {
    * Render SMS content inline with the specified renderer
    * @param content Content object with body and renderer
    * @param params Template variables for rendering
+   * @param options.keepParamShapes Pass params to the renderer as they are, keeping nested objects
+   *   and lists, as a stored template is rendered. Otherwise they are flattened to strings.
    * @returns Rendered SMS with body
    */
   async renderSms(
     content: NotifyContent,
     params: Record<string, unknown> = {},
+    options: { keepParamShapes?: boolean } = {},
   ): Promise<RenderedSms> {
     if (!content.renderer) {
       throw new Error('Renderer must be specified in content for inline rendering')
@@ -89,7 +97,9 @@ export class InlineRenderingService {
     }
 
     // Convert params to strings (template renderers expect string values)
-    const stringParams = this.normalizeParams(params, content.renderer)
+    const stringParams = options.keepParamShapes
+      ? params
+      : this.normalizeParams(params, content.renderer)
 
     return renderer.renderSms({
       template: inlineTemplate,

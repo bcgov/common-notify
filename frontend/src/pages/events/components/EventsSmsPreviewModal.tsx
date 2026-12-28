@@ -4,6 +4,14 @@ import NotificationPreviewModal from '@/components/NotificationPreviewModal'
 import { previewTemplate } from '@/api/templates.api'
 import type { TemplateResponse } from '@/api/templates.api'
 import { detectVariables } from '@/utils/templateVariables'
+import type { DetectedVariable } from '@/utils/templateVariables'
+import {
+  initializePreviewValues,
+  isMissingPreviewValue,
+  previewRenderParams,
+  withListFields,
+  withListMode,
+} from '@/utils/templatePreviewValues'
 import EventsSmsEstimate from './EventsSmsEstimate'
 
 interface Props {
@@ -28,13 +36,10 @@ export default function EventsSmsPreviewModal({
     [template.body, template.engineCode],
   )
   const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      variables.map((variable) => [
-        variable.name,
-        initialValues[variable.name] ?? (variable.type === 'boolean' ? 'true' : ''),
-      ]),
-    ),
+    initializePreviewValues(variables, initialValues),
   )
+  // Fields switched to List. Not saved: every visit starts each field on its own type.
+  const [listNames, setListNames] = useState<ReadonlySet<string>>(new Set())
   const [result, setResult] = useState<{ body: string; error: string | null; loading: boolean }>({
     body: '',
     error: null,
@@ -46,14 +51,7 @@ export default function EventsSmsPreviewModal({
   useEffect(() => {
     let current = true
     const timer = window.setTimeout(() => {
-      const params = Object.fromEntries(
-        variables.map((variable) => {
-          const value = values[variable.name] ?? ''
-          const booleanValue = value === 'true' ? 'true' : ''
-          return [variable.name, variable.type === 'boolean' ? booleanValue : value]
-        }),
-      )
-      previewTemplate(template.id, params)
+      previewTemplate(template.id, previewRenderParams(variables, values, listNames))
         .then((response) => {
           if (current) setResult({ body: response.body, error: null, loading: false })
         })
@@ -71,9 +69,9 @@ export default function EventsSmsPreviewModal({
       current = false
       window.clearTimeout(timer)
     }
-  }, [template.id, variables, values])
+  }, [template.id, variables, values, listNames])
 
-  const missing = (name: string) => !values[name]?.trim()
+  const missing = (variable: DetectedVariable) => isMissingPreviewValue(variable, values, listNames)
   return (
     <NotificationPreviewModal
       isOpen
@@ -106,17 +104,25 @@ export default function EventsSmsPreviewModal({
           <SvgCloseIcon />
         </Button>
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         type: variable.type,
+        isOptional: variable.isOptional,
+        canBeList: variable.canBeList,
+        isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
         value: values[variable.name] ?? '',
-        isInvalid: attempted && missing(variable.name),
+        isInvalid: attempted && missing(variable),
         errorMessage: 'Enter a value.',
       }))}
       isEditable
       onVariableChange={(name, value) => {
         setResult((previous) => ({ ...previous, loading: true, error: null }))
         setValues((previous) => ({ ...previous, [name]: value }))
+      }}
+      onListModeChange={(name, isList) => {
+        setResult((previous) => ({ ...previous, loading: true, error: null }))
+        setListNames((previous) => withListMode(previous, name, isList))
       }}
       from={senderPhoneNumber ?? 'Not assigned'}
       to={to.join(', ')}
@@ -134,7 +140,7 @@ export default function EventsSmsPreviewModal({
             variant="primary"
             onPress={() => {
               setAttempted(true)
-              if (variables.some((variable) => missing(variable.name))) return
+              if (withListFields(variables, listNames).some(missing)) return
               onSaveValues(values)
             }}
           >

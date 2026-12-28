@@ -13,7 +13,13 @@ import {
 } from '@/api/templates.api'
 import { useAppSelector } from '@/redux/hooks'
 import { detectVariables } from '@/utils/templateVariables'
-import { initializePreviewValues, previewRenderParams } from '@/utils/templatePreviewValues'
+import {
+  initializePreviewValues,
+  isMissingPreviewValue,
+  previewRenderParams,
+  withListFields,
+  withListMode,
+} from '@/utils/templatePreviewValues'
 import '@/scss/components/templates.scss'
 
 interface TemplatePreviewModalProps {
@@ -51,6 +57,8 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
   const applying = useRef(false)
 
   const [values, setValues] = useState<Record<string, string>>({})
+  // Fields switched to List. Not saved: every visit starts each field on its own type.
+  const [listNames, setListNames] = useState<ReadonlySet<string>>(new Set())
   const [activeTab, setActiveTab] = useState<'rendered' | 'raw'>('rendered')
   const [rendered, setRendered] = useState<string>('')
   const [renderedHtml, setRenderedHtml] = useState<string | undefined>()
@@ -66,13 +74,15 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
   // Whether to surface per-field errors on empty inputs, once a preview has been applied.
   const [showErrors, setShowErrors] = useState(false)
 
-  const isMissing = (name: string) => !(values[name] ?? '').trim()
-
-  const runPreview = async (vals: Record<string, string>, persist = false) => {
+  const runPreview = async (
+    vals: Record<string, string>,
+    lists: ReadonlySet<string>,
+    persist = false,
+  ) => {
     if (applying.current) return
     applying.current = true
     const currentSession = session.current
-    const params = previewRenderParams(variables, vals)
+    const params = previewRenderParams(variables, vals, lists)
 
     setLoading(true)
     setError(null)
@@ -114,6 +124,7 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
     setSavingValues(false)
     if (!isOpen) return
     setValues({})
+    setListNames(new Set())
     setActiveTab('raw')
     setShowErrors(false)
     setHasApplied(false)
@@ -132,12 +143,10 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
         const initial = initializePreviewValues(variables, saved)
         setValues(initial)
         onDraftValuesChange?.(initial)
-        const missing = variables.some(
-          (v) => v.type !== 'boolean' && !(initial[v.name] ?? '').trim(),
-        )
+        const missing = variables.some((v) => isMissingPreviewValue(v, initial))
         if (!missing) {
           setHasApplied(true)
-          void runPreview(initial)
+          void runPreview(initial, new Set())
         }
       } catch (err) {
         if (session.current === currentSession) {
@@ -209,16 +218,21 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
           {activeTab === 'raw' && error && <p role="alert">{error}</p>}
         </>
       }
-      variables={variables.map((variable) => ({
+      variables={withListFields(variables, listNames).map((variable) => ({
         name: variable.name,
         value: values[variable.name] ?? '',
         type: variable.type,
-        isInvalid: showErrors && variable.type !== 'boolean' && isMissing(variable.name),
+        isOptional: variable.isOptional,
+        canBeList: variable.canBeList,
+        isList: listNames.has(variable.name),
+        itemFields: variable.itemFields,
+        isInvalid: showErrors && isMissingPreviewValue(variable, values, listNames),
         errorMessage: 'This field is empty.',
       }))}
       variablesIntro="Enter values for all variables to view the rendered template."
       isEditable={!loadingValues && !loading && !loadError}
       onVariableChange={(name, value) => handleValueChange(name)(value)}
+      onListModeChange={(name, isList) => setListNames((prev) => withListMode(prev, name, isList))}
       footer={
         <Button
           type="button"
@@ -228,7 +242,7 @@ const TemplatePreviewModal: FC<TemplatePreviewModalProps> = ({
             // Empty fields are flagged but still render, printing nothing.
             setShowErrors(true)
             setHasApplied(true)
-            void runPreview(values, true)
+            void runPreview(values, listNames, true)
           }}
           isDisabled={loading || loadingValues || !!loadError}
         >

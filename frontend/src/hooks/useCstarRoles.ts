@@ -28,7 +28,7 @@ export interface CstarRolesInfo {
 }
 
 /** Highest privilege first; drives {@link CstarRolesInfo.primaryRole}. */
-const ROLE_PRIORITY: readonly CstarRole[] = [
+export const ROLE_PRIORITY: readonly CstarRole[] = [
   CstarRole.NOTIFY_OPERATIONS_ADMIN,
   CstarRole.NOTIFY_TEMPLATE_EDITOR,
   CstarRole.NOTIFY_VIEWER,

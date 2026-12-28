@@ -537,6 +537,11 @@ export function buildReconcilerStats(
       `Has not run for ${Math.round((now - lastPass.at) / 60_000)} min; stuck sends are not being recovered`,
     )
   }
+  if (counts.corrected > 0) {
+    reasons.push(
+      `Corrected ${counts.corrected.toLocaleString()} stuck send(s) in the last ${MONITORING_WINDOW_MINUTES} min: rows already delivered were still marked in flight, so something overwrote their status; they were marked sent, not re-sent`,
+    )
+  }
   if (counts['gave-up'] > 0) {
     reasons.push(
       `Gave up on ${counts['gave-up'].toLocaleString()} stuck send(s) in the last ${MONITORING_WINDOW_MINUTES} min; what they owed is marked failed`,
@@ -550,6 +555,7 @@ export function buildReconcilerStats(
     lastPassDurationMs: lastPass?.durationMs ?? null,
     lastPassFound: lastPass?.found ?? null,
     windowMinutes: MONITORING_WINDOW_MINUTES,
+    corrected: counts.corrected,
     retried: counts.retried,
     requeued: counts.requeued,
     gaveUp: counts['gave-up'],

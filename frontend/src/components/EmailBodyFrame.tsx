@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { FC, SyntheticEvent } from 'react'
+// The frame is its own document, so the app's @font-face rules don't reach it.
+import bcSansFontFaces from '@bcgov/bc-sans/css/BC_Sans.css?inline'
 import '@/scss/components/email-body-frame.scss'
 
 type EmailBodyFrameProps = {
@@ -9,6 +11,7 @@ type EmailBodyFrameProps = {
 
 // Laid out at a fixed pixel width that the card may be narrower than, and spaced by the card.
 const BASE_STYLES =
+  bcSansFontFaces +
   'html,body{margin:0}body>:first-child{margin-top:0}body>:last-child{margin-bottom:0}' +
   'img,table{max-width:100%}img{height:auto}'
 

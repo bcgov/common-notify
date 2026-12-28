@@ -8,12 +8,12 @@ export type AdminTenantUsage = Pick<
   AdminTenantUsageRow,
   | 'tenantId'
   | 'tenantName'
+  | 'ministryName'
+  | 'description'
   | 'sendingEnabled'
   | 'disabledReason'
   | 'disabledAt'
   | 'disabledBy'
-  | 'smsEnabled'
-  | 'smsFromNumber'
 > & { channels: AdminTenantUsageRow[] }
 
 /** Tenant-by-channel rows as one entry per tenant, in the order the tenants first appear. */
@@ -28,22 +28,22 @@ export function groupUsageByTenant(rows: readonly AdminTenantUsageRow[]): AdminT
     const {
       tenantId,
       tenantName,
+      ministryName,
+      description,
       sendingEnabled,
       disabledReason,
       disabledAt,
       disabledBy,
-      smsEnabled,
-      smsFromNumber,
     } = row
     tenants.set(tenantId, {
       tenantId,
       tenantName,
+      ministryName,
+      description,
       sendingEnabled,
       disabledReason,
       disabledAt,
       disabledBy,
-      smsEnabled,
-      smsFromNumber,
       channels: [row],
     })
   }

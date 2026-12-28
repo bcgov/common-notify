@@ -209,4 +209,27 @@ describe('extractTemplatePersonalisationKeys', () => {
       'isSubscribed',
     ])
   })
+
+  describe('a Handlebars bare section', () => {
+    const template = makeTemplate({
+      body: '{{#notifications}}{{title}}{{/notifications}}',
+      subject: 'Updates',
+    })
+    const keysFor = (personalisation?: Record<string, unknown>) =>
+      extractTemplatePersonalisationKeys(template, personalisation)
+
+    it('reads the names inside from the list it is given', () => {
+      expect(keysFor({ notifications: [{ title: 'A' }] })).toEqual(['notifications'])
+      expect(keysFor({ notifications: [] })).toEqual(['notifications'])
+    })
+
+    it('reads the names inside from the object it is given', () => {
+      expect(keysFor({ notifications: { title: 'A' } })).toEqual(['notifications'])
+    })
+
+    it('keeps the names inside required when given a condition or no values', () => {
+      expect(keysFor({ notifications: true })).toEqual(['notifications', 'title'])
+      expect(keysFor()).toEqual(['notifications', 'title'])
+    })
+  })
 })
