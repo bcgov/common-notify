@@ -141,8 +141,9 @@ export class IngestionWorker implements QueueProcessor<IngestionJobPayload> {
         return { success: false, reason: 'Quarantined due to malware detection' }
       }
 
-      const queued = await this.fanOut(job.data, request, resumed, priority)
-
+      // Before fanOut: once a delivery job is queued, a worker on another pod can send and record
+      // it at once, and a PROCESSING written after that would put the sent rows back in flight -
+      // where the reconciler would find them and send again.
       await this.notificationService.update(notifyId, tenantId, {
         status: NotificationStatus.PROCESSING,
         updatedBy: 'ingestion-worker',
@@ -150,8 +151,10 @@ export class IngestionWorker implements QueueProcessor<IngestionJobPayload> {
       // Not on a re-run: some rows are already sent or failed, and a blanket update would mark
       // them in flight again - and the reconciler would then send them twice.
       if (!resumed) {
-        await this.requestDetailService.updateStatus(notifyId, NotificationStatus.PROCESSING)
+        await this.requestDetailService.markProcessing(notifyId)
       }
+
+      const queued = await this.fanOut(job.data, request, resumed, priority)
 
       return { success: true, deliveryJobsQueued: queued }
     } catch (error) {

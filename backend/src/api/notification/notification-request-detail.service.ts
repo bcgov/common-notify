@@ -330,6 +330,18 @@ export class NotificationRequestDetailService {
   }
 
   /**
+   * Mark a request's rows PROCESSING, but only those no delivery worker has touched yet. A
+   * delivery on another pod can finish before ingestion gets here; overwriting its sent or failed
+   * rows would put them back in flight, and the reconciler would then send them again.
+   */
+  async markProcessing(notificationRequestId: string): Promise<void> {
+    await this.detailRepository.update(
+      { notificationRequestId, status: In(['pending', 'queued']) },
+      { status: 'processing', updatedBy: 'system' },
+    )
+  }
+
+  /**
    * Addresses already delivered for this request, so a redelivered job can skip them.
    *
    * Preserving the row is not enough on its own - the send list comes from the job payload, not
