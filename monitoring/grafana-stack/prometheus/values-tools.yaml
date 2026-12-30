@@ -100,6 +100,28 @@ serverFiles:
       # App /metrics (backend exposes /api/metrics on :3000). Static per-service
       # DNS avoids pod service-discovery RBAC. Add per-PR targets as needed, or
       # rely on kube-state-metrics for PR pod-state (no app metrics for PRs).
+      # TLS certificate expiry for the three vanity hostnames, via the blackbox
+      # exporter (monitoring/grafana-stack/blackbox/values-tools.yaml). The
+      # relabel dance is the standard blackbox pattern: the target to probe
+      # travels as __param_target, and __address__ is rewritten to the exporter
+      # so Prometheus scrapes IT, not the site. Feeds the cn-tls-* alert rules.
+      - job_name: blackbox-tls
+        metrics_path: /probe
+        params:
+          module: [http_2xx_tls]
+        static_configs:
+          - targets:
+              - https://notify.digital.gov.bc.ca
+              - https://test.notify.digital.gov.bc.ca
+              - https://dev.notify.digital.gov.bc.ca
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: blackbox.f6bc3f-tools.svc.cluster.local:9115
+
       - job_name: common-notify-app
         metrics_path: /api/metrics
         # The backend /api/metrics endpoint returns the exposition body with a
