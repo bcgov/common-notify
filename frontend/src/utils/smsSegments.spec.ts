@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { segmentSms, smsEncodingLabel } from './smsSegments'
+import { normalizeSmsBody, segmentSms, smsEncodingLabel } from './smsSegments'
 
 describe('segmentSms', () => {
   describe('GSM-7', () => {
@@ -62,6 +62,38 @@ describe('segmentSms', () => {
         segments: 3,
       })
     })
+  })
+
+  describe('dashes', () => {
+    it('counts en and em dashes as the hyphens they are sent as', () => {
+      expect(segmentSms('Open 9\u20135 \u2014 daily')).toMatchObject({
+        encoding: 'GSM_7BIT',
+        characters: 16,
+      })
+    })
+
+    it('keeps a long body with one dash in GSM-7', () => {
+      // 7 Unicode segments as written, 4 GSM-7 ones as sent.
+      expect(segmentSms(`${'a'.repeat(229)}\u2013${'b'.repeat(230)}`)).toMatchObject({
+        encoding: 'GSM_7BIT',
+        segments: 4,
+      })
+    })
+  })
+})
+
+describe('normalizeSmsBody', () => {
+  it('replaces every en and em dash with a hyphen', () => {
+    expect(normalizeSmsBody('a\u2013b\u2014c\u2013d')).toBe('a-b-c-d')
+  })
+
+  it('leaves other characters alone', () => {
+    expect(normalizeSmsBody('It\u2019s booked - 9am')).toBe('It\u2019s booked - 9am')
+  })
+
+  it('treats a missing body as empty', () => {
+    expect(normalizeSmsBody(undefined)).toBe('')
+    expect(normalizeSmsBody(null)).toBe('')
   })
 })
 

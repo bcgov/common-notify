@@ -305,6 +305,26 @@ describe('Notify preview HTTP pipeline', () => {
     expect(tenantSettings.getSmsSenderName).toHaveBeenCalledWith('tenant-1')
   })
 
+  it('previews and counts the body with en and em dashes replaced by hyphens', async () => {
+    tenantSettings.getSmsSenderName.mockResolvedValue('Parks — Booking')
+    // 445 characters with one en dash, plus the 17-character prefix: 7 Unicode segments as
+    // written, 4 plain-text ones as sent.
+    const body = `${'a'.repeat(222)}–${'b'.repeat(222)}`
+
+    const response = await post('/sms?preview=true', {
+      sms: {
+        recipients: { to: ['250 555 0123'] },
+        content: { body: '{{message}}', renderer: 'handlebars' },
+        params: { message: body },
+      },
+    }).expect(200)
+
+    expect(response.body.sms.content.body).toBe(
+      `Parks - Booking: ${'a'.repeat(222)}-${'b'.repeat(222)}`,
+    )
+    expect(response.body.sms.segmentsPerRecipient).toBe(4)
+  })
+
   it('counts segments after rendering an SMS template', async () => {
     repository.findById.mockResolvedValue({
       ...template,

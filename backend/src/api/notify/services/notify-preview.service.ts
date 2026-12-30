@@ -6,7 +6,7 @@ import { NotifySimpleRequest } from '../schemas/notify-simple-request'
 import { NotifyContent } from '../schemas/notify-content'
 import { PhoneNumberService } from './phone-number.service'
 import { countSmsSegments } from '../../../common/utils/sms-segments'
-import { withSmsSenderName } from '../../../common/utils/sms-sender-name'
+import { smsBodyAsSent } from '../../../common/utils/sms-body'
 import { TenantSettingsService } from '../../tenant-settings/tenant-settings.service'
 
 type ChannelName = 'email' | 'sms' | 'msgApp'
@@ -103,7 +103,7 @@ export class NotifyPreviewService {
     rendered: Partial<NotifyContent>,
     senderName: string | null,
   ) {
-    const body = withSmsSenderName(rendered.body, senderName)
+    const body = smsBodyAsSent(rendered.body, senderName)
     return {
       recipients: {
         to: request.sms!.recipients.to!.map((number) => {

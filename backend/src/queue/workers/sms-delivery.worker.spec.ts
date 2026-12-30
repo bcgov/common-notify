@@ -1298,6 +1298,32 @@ describe('SmsDeliveryWorker', () => {
       )
     })
 
+    it('sends a plain body with en and em dashes replaced by hyphens', async () => {
+      init(null, 'Parks — Booking')
+      const job = plainJob()
+      job.data.payload = { ...job.data.payload, content: { body: 'Open 9–5' } }
+
+      await processHandler(job)
+
+      expect(mockSmsAdapter.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.objectContaining({ body: 'Parks - Booking: Open 9-5' }),
+        }),
+      )
+    })
+
+    it('sends every merge recipient with en and em dashes replaced by hyphens', async () => {
+      init(null, null)
+      mockInlineRenderingService.renderSms = vi.fn().mockResolvedValue({ body: 'Hi A — 9–5' })
+
+      await processHandler(mergeJob())
+
+      expect(mockSmsAdapter.send).toHaveBeenCalledTimes(3)
+      for (const [options] of vi.mocked(mockSmsAdapter.send).mock.calls) {
+        expect(options).toMatchObject({ content: { body: 'Hi A - 9-5' } })
+      }
+    })
+
     it('leaves the transport its default number when the tenant has none for this provider', async () => {
       init(null)
 
