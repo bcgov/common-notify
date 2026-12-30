@@ -31,8 +31,7 @@ const Layout: FC<Props> = ({ children }) => {
   const rolesLoading = useAppSelector((state) => state.user.rolesLoading)
   const rolesTenantId = useAppSelector((state) => state.user.rolesTenantId)
   const rolesError = useAppSelector((state) => state.user.rolesError)
-  const cstarRoles = useAppSelector((state) => state.user.current?.cstarRoles)
-  const userCurrent = useAppSelector((state) => state.user.current)
+  const cstarRoles = useAppSelector((state) => state.user.cstarRoles)
   const globalLoading = useAppSelector((state) => state.loading.isLoading)
   const { canEdit } = useCstarRoles()
 
@@ -46,11 +45,6 @@ const Layout: FC<Props> = ({ children }) => {
       return
     }
 
-    // Wait until the user record has been upserted so roles can be stored
-    if (!userCurrent) {
-      return
-    }
-
     // Already have (or are fetching) roles for this tenant
     if (rolesTenantId === selectedTenant.id || rolesRequestRef.current === selectedTenant.id) {
       return
@@ -58,7 +52,7 @@ const Layout: FC<Props> = ({ children }) => {
 
     rolesRequestRef.current = selectedTenant.id
     dispatch(fetchCstarRoles({ tenantId: selectedTenant.id }))
-  }, [selectedTenant?.id, userCurrent, rolesTenantId, dispatch])
+  }, [selectedTenant?.id, rolesTenantId, dispatch])
 
   useEffect(() => {
     // Enforce tenant-level authorization after roles fetch completes.
@@ -113,7 +107,7 @@ const Layout: FC<Props> = ({ children }) => {
   // Block rendering until roles for the selected tenant have settled, so pages never
   // render against another tenant's roles. A failed lookup also sets `rolesTenantId`,
   // so this can't spin forever — the effect above sends those users to /not-authorized.
-  if (selectedTenant && userCurrent && rolesTenantId !== selectedTenant.id) {
+  if (selectedTenant && rolesTenantId !== selectedTenant.id) {
     return (
       <div className="page-loading">
         <ProgressCircle isIndeterminate valueLabel="Loading..." />

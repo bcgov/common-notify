@@ -11,28 +11,36 @@ import { UsersService } from './users.service'
 import { UpsertUserDto } from './schemas/upsert-user.dto'
 import { UpsertUserResponseDto, UserDirectoryEntryDto } from './schemas/user-response.dto'
 import { AuthenticatedUserGuard } from '../../../common/guards/authenticated-user.guard'
+import { NotifyFrontendRoleGuard } from '../../../common/guards/notify-frontend-role.guard'
+import { Roles } from '../../../common/decorators/roles.decorator'
+import { CstarRole } from '../../../enum/cstar-role.enum'
+import { CstarApiClient } from '../../../services/cstar/cstar-api.client'
+import type { Tenant } from '../tenants/entities/tenant.entity'
 import type Express from 'express'
 
 /**
  * UsersController
  *
  * Handles user account management.
- * Users are upserted on first login (from verified JWT claims) and the directory can be
- * read by any authenticated user for name lookups.
+ * Users are upserted on first login (from verified JWT claims), and the members of the
+ * caller's selected tenant can be listed.
  *
- * Guarded by AuthenticatedUserGuard: these routes require a signed-in Notify user but are
- * not tenant-scoped (the upsert runs at login, before a tenant is selected).
+ * Guards are per route: the upsert runs at login, before a tenant is selected, so it only
+ * needs a signed-in Notify user (AuthenticatedUserGuard). The directory is tenant-scoped
+ * (NotifyFrontendRoleGuard).
  */
 @ApiTags('users')
 // Not part of the service API; kept out of the published spec.
 @ApiExcludeController()
 @Controller({ path: 'frontend/users', version: '1' })
-@UseGuards(AuthenticatedUserGuard)
 @ApiBearerAuth()
 export class UsersController {
   private readonly logger = new Logger(UsersController.name)
 
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly cstarApiClient: CstarApiClient,
+  ) {}
 
   /**
    * Upsert current user (on first login or profile update).
@@ -44,6 +52,7 @@ export class UsersController {
    * POST /api/v1/frontend/users/me
    */
   @Post('me')
+  @UseGuards(AuthenticatedUserGuard)
   @ApiOperation({
     summary: 'Upsert current user',
     description:
@@ -69,22 +78,42 @@ export class UsersController {
   }
 
   /**
-   * Get the user directory (id, externalId, displayName only).
+   * Get the members of the caller's selected tenant from CSTAR.
+   *
+   * The tenant comes from NotifyFrontendRoleGuard, not the raw header: CSTAR won't stop a
+   * caller listing another tenant's members, so the guard's membership check must.
    *
    * GET /api/v1/frontend/users
    */
   @Get()
+  @UseGuards(NotifyFrontendRoleGuard)
+  @Roles(
+    CstarRole.NOTIFY_VIEWER,
+    CstarRole.NOTIFY_TEMPLATE_EDITOR,
+    CstarRole.NOTIFY_OPERATIONS_ADMIN,
+  )
   @ApiOperation({
-    summary: 'Get the user directory',
+    summary: "Get the selected tenant's members",
     description:
-      'Returns a minimal directory (id, external id, display name) of non-deleted users, for resolving created_by/updated_by ids to names.',
+      'Returns a minimal directory (external id, display name) of the members of the tenant in x-tenant-id, from CSTAR.',
   })
   @ApiOkResponse({
-    description: 'User directory',
+    description: 'Tenant member directory',
     type: [UserDirectoryEntryDto],
   })
-  async getAllUsers(): Promise<{ users: UserDirectoryEntryDto[]; count: number }> {
-    const users = await this.usersService.findAll()
+  async getAllUsers(
+    @Req() req: Express.Request,
+  ): Promise<{ users: UserDirectoryEntryDto[]; count: number }> {
+    const tenant = (req as any).tenant as Tenant
+    const members = await this.cstarApiClient.getTenantUsers(
+      tenant.externalId,
+      req.headers.authorization,
+    )
+
+    const users = members.map(({ ssoUser }) => ({
+      externalId: ssoUser.ssoUserId,
+      displayName: ssoUser.displayName,
+    }))
     return {
       users,
       count: users.length,

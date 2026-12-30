@@ -7,6 +7,7 @@ import tenantReducer, { selectTenant } from '@/redux/slices/tenant.slice'
 import cstarReducer from '@/redux/slices/cstar.slice'
 import loadingReducer from '@/redux/slices/loading.slice'
 import { CstarRole } from '@/enum/cstar-role.enum'
+import cstarApi from '@/api/cstar.api'
 import Layout from './Layout'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -49,7 +50,8 @@ function renderLayout({
     },
     preloadedState: {
       user: {
-        current: { cstarRoles: [CstarRole.NOTIFY_TEMPLATE_EDITOR] } as never,
+        current: null,
+        cstarRoles: [CstarRole.NOTIFY_TEMPLATE_EDITOR],
         isLoading: false,
         rolesLoading: false,
         rolesTenantId,
@@ -107,6 +109,18 @@ describe('Layout loading indicators', () => {
     expect(container.querySelector('.page-loading--overlay .page-loading__card')).toContainElement(
       queryLoading(),
     )
+  })
+})
+
+describe('Layout roles lookup', () => {
+  // Roles have their own slot in state, so they no longer wait on (or depend on the
+  // success of) the user upsert, which leaves `user.current` null until it lands.
+  it('fetches roles for the selected tenant without waiting for the user upsert', () => {
+    vi.mocked(cstarApi.fetchUserRoles).mockClear()
+
+    renderLayout({ rolesTenantId: null })
+
+    expect(cstarApi.fetchUserRoles).toHaveBeenCalledWith(TENANT.id)
   })
 })
 

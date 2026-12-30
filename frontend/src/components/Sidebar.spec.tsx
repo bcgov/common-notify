@@ -70,7 +70,8 @@ function makeStore(
         error: null,
       },
       user: {
-        current: cstarRoles.length > 0 ? ({ cstarRoles } as any) : null,
+        current: null,
+        cstarRoles,
         isLoading: false,
         rolesLoading: false,
         rolesTenantId: 'tenant-1',

@@ -1,6 +1,6 @@
 import { createAsyncThunk } from '@reduxjs/toolkit'
 import UserService from '@/service/user-service'
-import { upsertCurrentUserAsync, getAllUsersAsync } from './user.thunks'
+import { upsertCurrentUserAsync } from './user.thunks'
 import type { AuthUser } from '@/interfaces/AuthUser'
 import type { RootState } from '../store'
 
@@ -67,9 +67,6 @@ export const initializeAuthFromToken = createAsyncThunk<
 
     // Upsert user record in backend and populate Redux user state
     await dispatch(upsertCurrentUserAsync(user))
-
-    // Load all users into Redux for audit trail lookups
-    await dispatch(getAllUsersAsync())
 
     return user
   } catch (error) {

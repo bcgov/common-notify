@@ -95,7 +95,7 @@ function renderField(
 
   state = {
     apiKeys: { keys, saving, loading, error },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
   }
 
   return render(<ApiKeyField />)
@@ -362,7 +362,7 @@ describe('ApiKeyField', () => {
 
     state = {
       apiKeys: { keys: [EXISTING_KEY], saving: false, loading: false },
-      user: { current: { cstarRoles: [CstarRole.NOTIFY_OPERATIONS_ADMIN] } },
+      user: { cstarRoles: [CstarRole.NOTIFY_OPERATIONS_ADMIN] },
     }
     render(<Unconfigured />)
 

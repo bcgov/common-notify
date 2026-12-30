@@ -16,7 +16,7 @@ const OPERATIONS_ADMIN_ROLE = 'NOTIFY_OPERATIONS_ADMIN'
 const UsageLimits: FC = () => {
   const dispatch = useAppDispatch()
   const { usage, isLoading, updatingChannel, error } = useAppSelector((state) => state.usage)
-  const cstarRoles = useAppSelector((state) => state.user.current?.cstarRoles)
+  const cstarRoles = useAppSelector((state) => state.user.cstarRoles)
 
   const canEditThreshold = Array.isArray(cstarRoles) && cstarRoles.includes(OPERATIONS_ADMIN_ROLE)
 

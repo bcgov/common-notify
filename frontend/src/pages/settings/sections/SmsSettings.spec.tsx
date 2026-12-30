@@ -70,7 +70,7 @@ function renderWithRoles(roles: CstarRole[] = [CstarRole.NOTIFY_OPERATIONS_ADMIN
       usage: { channels: [{ channel: 'SMS', dailyLimit: 1000, annualLimit: 50000 }] },
     },
     smsSettings: { ...SAVED_SMS, saving: false },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
   }
   return render(<SmsSettings />)
 }

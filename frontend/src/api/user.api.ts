@@ -6,7 +6,7 @@ import type { UpsertUserResponse, GetAllUsersResponse } from '@/interfaces/User'
 
 /**
  * User API for managing user records
- * Endpoints for upserting current user and retrieving all users
+ * Endpoints for upserting current user and retrieving the selected tenant's members
  */
 export const userApi = {
   /**
@@ -52,12 +52,11 @@ export const userApi = {
   },
 
   /**
-   * Get all users
-   * Returns a list of all non-deleted users in the system
+   * Get the members of the selected tenant (X-Tenant-ID), from CSTAR
    *
    * GET /api/v1/frontend/users
    *
-   * @returns GetAllUsersResponse with array of users
+   * @returns GetAllUsersResponse with the tenant's members
    */
   async getAllUsers() {
     try {

@@ -122,7 +122,7 @@ function renderWithRoles(roles: CstarRole[] = [CstarRole.NOTIFY_OPERATIONS_ADMIN
       approvedLogosLoading: false,
       saving: false,
     },
-    user: { current: { cstarRoles: roles } },
+    user: { cstarRoles: roles },
   }
   return render(<EmailSettings />)
 }
