@@ -212,7 +212,7 @@ export class GcNotifyInternalExecutionService {
     // The same address delivery will send from, so the 201 cannot report a sender the recipient
     // never sees. gc_notify_default_from_email is not consulted: nothing in the delivery path
     // reads it.
-    const fromEmail = await this.tenantSettingsService.resolveSenderAddress(tenantId)
+    const fromEmail = this.tenantSettingsService.getSenderAddress()
 
     // Fingerprinted from the GC Notify body, not the notifyRequest built below: storing the
     // attachments gives each file a new id, so that would never match. Checked before storing

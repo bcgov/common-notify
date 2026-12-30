@@ -214,11 +214,7 @@ describe('EmailDeliveryWorker', () => {
       expect(mockNotificationService.update).toHaveBeenCalledTimes(2)
     })
 
-    it("sends from the tenant's configured sender address", async () => {
-      const mockTenantSettingsService = {
-        getSenderAddress: vi.fn().mockResolvedValue('permits@gov.bc.ca'),
-      }
-
+    it('tags the send with its tenant and notification', async () => {
       initialize({
         notificationService: mockNotificationService,
         templatesRepository: mockTemplatesRepository,
@@ -227,8 +223,6 @@ describe('EmailDeliveryWorker', () => {
         attachmentResolverService: mockAttachmentResolverService as AttachmentResolverService,
         emailAdapter: mockEmailAdapter,
         requestDetailService: mockRequestDetailService,
-        concurrency: 2,
-        tenantSettingsService: mockTenantSettingsService as any,
       })
 
       await processHandler({
@@ -246,15 +240,29 @@ describe('EmailDeliveryWorker', () => {
         attemptsMade: 0,
       } as Job<DeliveryJobPayload>)
 
-      expect(mockTenantSettingsService.getSenderAddress).toHaveBeenCalledWith('tenant-123')
       expect(mockEmailAdapter.send).toHaveBeenCalledWith(
-        expect.objectContaining({ from: 'permits@gov.bc.ca' }),
+        expect.objectContaining({ tags: { tenantId: 'tenant-123', notifyId: 'notify-123' } }),
       )
     })
 
-    it('leaves the sender to the adapter when the tenant has not configured one', async () => {
+    /** One single send, with the tenant's reply-to and (optionally) an event's settings. */
+    async function sendWithReplyTo(
+      tenantReplyTo: string | null,
+      eventSenderEmail?: string | null,
+    ): Promise<Record<string, unknown>> {
       const mockTenantSettingsService = {
-        getSenderAddress: vi.fn().mockResolvedValue(null),
+        getReplyToAddress: vi.fn().mockResolvedValue(tenantReplyTo),
+      }
+      if (eventSenderEmail !== undefined) {
+        mockNotificationService.findOne = vi
+          .fn()
+          .mockResolvedValue({ id: 'notify-123', eventId: 'event-uuid' })
+      }
+      const mockEventNotificationResolver = {
+        findEmailSendSettings: vi.fn().mockResolvedValue({
+          senderEmail: eventSenderEmail ?? null,
+          useCustomHeader: false,
+        }),
       }
 
       initialize({
@@ -267,6 +275,8 @@ describe('EmailDeliveryWorker', () => {
         requestDetailService: mockRequestDetailService,
         concurrency: 2,
         tenantSettingsService: mockTenantSettingsService as any,
+        eventNotificationResolver:
+          eventSenderEmail === undefined ? undefined : (mockEventNotificationResolver as any),
       })
 
       await processHandler({
@@ -284,9 +294,37 @@ describe('EmailDeliveryWorker', () => {
         attemptsMade: 0,
       } as Job<DeliveryJobPayload>)
 
-      // Absent, not undefined: the adapter falls back to `ches.from` only when the key is missing.
+      expect(mockTenantSettingsService.getReplyToAddress).toHaveBeenCalledWith('tenant-123')
       const [sent] = mockEmailAdapter.send.mock.calls.at(-1)
+      return sent
+    }
+
+    it("never sets a sender, and replies go to the tenant's reply-to", async () => {
+      const sent = await sendWithReplyTo('permits@gov.bc.ca')
+
+      // Absent, not undefined: the adapter sends from its default only when the key is missing.
       expect(sent).not.toHaveProperty('from')
+      expect(sent).toMatchObject({ replyTo: 'permits@gov.bc.ca' })
+    })
+
+    it('sends no reply-to when the tenant has none', async () => {
+      const sent = await sendWithReplyTo(null)
+
+      expect(sent).not.toHaveProperty('from')
+      expect(sent).not.toHaveProperty('replyTo')
+    })
+
+    it("uses an event's old sender address as the reply-to when the tenant has none", async () => {
+      const sent = await sendWithReplyTo(null, 'events@gov.bc.ca')
+
+      expect(sent).not.toHaveProperty('from')
+      expect(sent).toMatchObject({ replyTo: 'events@gov.bc.ca' })
+    })
+
+    it("prefers the tenant's reply-to over an event's old sender address", async () => {
+      const sent = await sendWithReplyTo('permits@gov.bc.ca', 'events@gov.bc.ca')
+
+      expect(sent).toMatchObject({ replyTo: 'permits@gov.bc.ca' })
     })
 
     it('brands inline emails before handing them to the adapter', async () => {
@@ -1598,6 +1636,9 @@ describe('EmailDeliveryWorker', () => {
           failed: 0,
         })
         expect(mockEmailAdapter.send).toHaveBeenCalledTimes(2)
+        expect(mockEmailAdapter.send).toHaveBeenCalledWith(
+          expect.objectContaining({ tags: { tenantId: 'tenant-bulk', notifyId: 'notify-bulk' } }),
+        )
         expect(mockRequestDetailService.markRecipientSent).toHaveBeenCalledWith(
           'notify-bulk',
           'notify-bulk-EMAIL-0',
@@ -1742,7 +1783,7 @@ describe('EmailDeliveryWorker', () => {
         })
       }
 
-      it("applies the event's header and sender to every recipient of a merge batch", async () => {
+      it("applies the event's header and reply-to to every recipient of a merge batch", async () => {
         await initializeForEvent()
 
         const job = makeBulkJob(['alice@example.com', 'bob@example.com'])
@@ -1756,10 +1797,11 @@ describe('EmailDeliveryWorker', () => {
         for (const call of mockTemplatesService.applyEmailLayout.mock.calls) {
           expect(call[2]).toEqual({ logoId: 'event-logo-id', title: 'Permits' })
         }
-        // ...and the event's sender with them, rather than the tenant's.
-        expect(mockEmailAdapter.send).toHaveBeenCalledWith(
-          expect.objectContaining({ from: 'events@gov.bc.ca' }),
-        )
+        // ...and the event's old sender address as the reply-to, with no sender of its own.
+        for (const [sent] of mockEmailAdapter.send.mock.calls) {
+          expect(sent).toMatchObject({ replyTo: 'events@gov.bc.ca' })
+          expect(sent).not.toHaveProperty('from')
+        }
       })
 
       it("applies the event's header to an inline-content merge batch", async () => {

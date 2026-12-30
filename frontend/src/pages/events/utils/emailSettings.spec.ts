@@ -5,7 +5,6 @@ import { ADDITIONAL_RECIPIENTS_ID } from '../constants'
 describe('validateEmailSettings', () => {
   it('flags invalid cc and bcc addresses', () => {
     const result = validateEmailSettings({
-      senderEmail: 'permits@gov.bc.ca',
       recipients: {
         sources: [ADDITIONAL_RECIPIENTS_ID],
         addresses: {

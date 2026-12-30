@@ -41,10 +41,10 @@ type ResolvedEmailDeliveryPayload = Omit<NotifyEmailChannel, 'attachments'> & {
 
 type EmailPayload = NotifyEmailChannel | ProcessedNotifyEmailChannel | ResolvedEmailDeliveryPayload
 
-/** Sender and header for every recipient of one job. */
+/** Reply-to and header for every recipient of one job. The sender is never per job. */
 interface SendSettings {
-  /** Null leaves the adapter on its own default sender. */
-  fromAddress: string | null
+  /** Null sends no reply-to, so replies go to the sender. */
+  replyTo: string | null
   headerOverride?: EmailHeaderOverride
 }
 
@@ -121,20 +121,22 @@ export class EmailDeliveryWorker extends DeliveryWorker {
   }
 
   /**
-   * The sender and header for this job. An event-sourced send carries its own, which have no home
-   * on the request payload - the request records which event it came from and they are read back
-   * here. Every other send uses the tenant's configured sender, or none (the adapter's default).
+   * The reply-to and header for this job. Every email is sent from the one service-wide sender
+   * (the adapter's default); the tenant chooses only where replies go. An event's own sender
+   * address, from before the sender was fixed, stands in as the reply-to when the tenant has none.
+   * An event-sourced send's settings have no home on the request payload - the request records
+   * which event it came from and they are read back here.
    */
   private async resolveSendSettings(notifyId: string, tenantId: string): Promise<SendSettings> {
     const eventSettings = await this.resolveEventSettings(notifyId, tenantId)
-    const fromAddress =
+    const replyTo =
+      (await this.tenantSettingsService?.getReplyToAddress(tenantId)) ??
       eventSettings?.senderEmail ??
-      (await this.tenantSettingsService?.getSenderAddress(tenantId)) ??
       null
     const headerOverride = eventSettings?.useCustomHeader
       ? { logoId: eventSettings.headerLogoId, title: eventSettings.headerTitle }
       : undefined
-    return { fromAddress, headerOverride }
+    return { replyTo, headerOverride }
   }
 
   private async resolveEventSettings(
@@ -194,8 +196,8 @@ export class EmailDeliveryWorker extends DeliveryWorker {
         const { subject, body, bodyType } = content
         const result = await this.sendEmail(
           { recipients: { to: [recipient.address] }, content: { subject, body, bodyType } } as any,
-          notifyId,
-          settings.fromAddress,
+          { notifyId, tenantId },
+          settings.replyTo,
         )
         return result.externalId
       },
@@ -260,7 +262,7 @@ export class EmailDeliveryWorker extends DeliveryWorker {
     })
     this.logger.debug(`[${notifyId}] Updated notification status to SENDING`)
 
-    const result = await this.sendEmail(resolved, notifyId, settings.fromAddress)
+    const result = await this.sendEmail(resolved, { notifyId, tenantId }, settings.replyTo)
     this.logger.debug(`[${notifyId}] Email sent successfully: ${JSON.stringify(result)}`)
 
     // It has reached the SMTP gateway: the recipients are sent.
@@ -436,8 +438,8 @@ export class EmailDeliveryWorker extends DeliveryWorker {
 
   private async sendEmail(
     payload: EmailPayload,
-    notifyId: string,
-    fromAddress: string | null,
+    { notifyId, tenantId }: { notifyId: string; tenantId: string },
+    replyTo: string | null,
   ): Promise<{ externalId: string; provider: string }> {
     const attachmentCount = Array.isArray(payload.attachments) ? payload.attachments.length : 0
     this.logger.debug(
@@ -446,11 +448,12 @@ export class EmailDeliveryWorker extends DeliveryWorker {
       })}`,
     )
 
-    // Only set `from` when one is configured: the adapters read their own default when the field
-    // is absent, and an explicit undefined would not be the same thing.
-    const prefixed = this.withSubjectPrefix(payload)
+    // `from` is never set: the adapters send from their configured default. Reply-to only when
+    // there is one, since an explicit undefined is not the same as the field being absent.
+    // Tagged so SES's delivery events and metrics can be traced to the tenant and notification.
+    const prefixed = { ...this.withSubjectPrefix(payload), tags: { tenantId, notifyId } }
     const result = await this.emailAdapter.send(
-      (fromAddress ? { ...prefixed, from: fromAddress } : prefixed) as any,
+      (replyTo ? { ...prefixed, replyTo } : prefixed) as any,
     )
 
     return {

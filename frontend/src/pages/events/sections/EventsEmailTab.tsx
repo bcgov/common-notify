@@ -11,7 +11,6 @@ import EventsEmailHeaderFields from '../components/EventsEmailHeaderFields'
 import { useChannelDeactivation } from '../hooks/useChannelDeactivation'
 import { useEmailHeader } from '../hooks/useEmailHeader'
 import { useEmailRecipients } from '../hooks/useEmailRecipients'
-import { useSenderEmail } from '../hooks/useSenderEmail'
 import { validateEmailSettings } from '../utils/emailSettings'
 import type { EmailSettingsValues } from '../utils/emailSettings'
 import EventsEmailPreviewModal from '../components/EventsEmailPreviewModal'
@@ -37,8 +36,8 @@ type EventsEmailTabProps = {
   isDisabled?: boolean
   /** False until this channel has been saved for the first time (event.emailSettings is still null). */
   isConfigured: boolean
-  /** Tenant's default_sender_email (local part only), used to seed the field when unset. */
-  defaultSenderEmail?: string | null
+  /** The service-wide address every email is sent from, shown read-only. */
+  senderEmail?: string | null
   /** Approved logos available for the custom header. */
   approvedLogos?: ApprovedEmailLogo[]
   /** Tenant's configured email logo, used as the starting selection for a custom header. */
@@ -61,7 +60,7 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
   onDeactivate,
   isDisabled = false,
   isConfigured,
-  defaultSenderEmail,
+  senderEmail,
   approvedLogos = [],
   tenantEmailLogoId,
   tenantShowsHeaderTitle = false,
@@ -72,7 +71,6 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
   // Seeded once at mount, the same way EventsTab does it: the page passes the saved settings
   // back in via `values`, which is what the change check below compares against.
   const [channelActive, setChannelActive] = useState(values.active)
-  const [senderEmail, editSenderEmail] = useSenderEmail(values.senderEmail, defaultSenderEmail)
   const recipients = useEmailRecipients(values)
   const [saving, setSaving] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -99,25 +97,21 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
 
   const selectedTemplate = templates.find((t) => t.id === selectedTemplateId)
 
-  const trimmedSenderEmail = senderEmail.trim()
   const {
     submittedRecipients,
     submitted,
     invalidRecipients,
     recipientsHaveError,
     hasValidationError,
-    senderEmailError,
     recipientSelectionError,
     templateError,
     isIncomplete,
   } = validateEmailSettings({
-    senderEmail: trimmedSenderEmail,
     recipients,
     templateId: selectedTemplateId,
   })
   // Recipients validate live; the required-field errors all surface together, once a save
   // attempt has run them.
-  const displayedSenderEmailError = validationAttempted ? senderEmailError : ''
   const displayedRecipientSelectionError = validationAttempted ? recipientSelectionError : ''
   const displayedTemplateError = validationAttempted ? templateError : ''
   const isFormDisabled = isDisabled || saving || isDeactivating
@@ -161,7 +155,8 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
     try {
       await onSave({
         active: channelActive,
-        senderEmail: trimmedSenderEmail,
+        // Not edited here: kept as saved, since it stands in as the reply-to for older events.
+        senderEmail: values.senderEmail,
         templateId: selectedTemplateId ?? null,
         ...submitted,
         ...header.submitted,
@@ -207,15 +202,7 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
 
       {showFields && (
         <>
-          <EventsEmailSenderField
-            value={senderEmail}
-            onChange={(value) => {
-              editSenderEmail(value)
-              setSettingsChanged(true)
-            }}
-            isDisabled={areFieldsDisabled}
-            errorMessage={displayedSenderEmailError}
-          />
+          <EventsEmailSenderField value={senderEmail ?? ''} />
 
           <EventsEmailRecipientFields
             recipients={recipients}
@@ -267,7 +254,7 @@ const EventsEmailTab: FC<EventsEmailTabProps> = ({
               onClose={() => setPreviewOpen(false)}
               template={selectedTemplate}
               header={header.submitted}
-              senderEmail={trimmedSenderEmail}
+              senderEmail={senderEmail ?? ''}
               toAddresses={submittedRecipients.to}
               ccAddresses={submittedRecipients.cc}
               bccAddresses={submittedRecipients.bcc}

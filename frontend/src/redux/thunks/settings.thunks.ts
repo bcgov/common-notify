@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit'
 import { fetchTenantUsage } from './usage.thunks'
 import {
   getApprovedEmailLogos,
+  getSenderEmail,
   getSettings,
   updateEmailSettings as updateEmailSettingsApi,
   updateSmsSettings as updateSmsSettingsApi,
@@ -17,12 +18,15 @@ import type {
 import type { RootState } from '../store'
 
 /**
- * Loads tenant settings and usage limits for Settings.tsx and EditEvent.tsx.
+ * Loads tenant settings, the service-wide sender and usage limits for Settings.tsx and EditEvent.tsx.
  * Every settings slice seeds its values from this action; Settings.tsx owns its loading gate.
  * Reuses cached usage for this tenant. Resolves to null when no tenant is selected.
  */
 export const fetchSettings = createAsyncThunk<
-  | (Partial<TenantSettings> & { rateLimitPerMinute: { EMAIL: number | null; SMS: number | null } })
+  | (Partial<TenantSettings> & {
+      rateLimitPerMinute: { EMAIL: number | null; SMS: number | null }
+      senderEmail: string
+    })
   | null,
   void,
   { state: RootState; rejectValue: string }
@@ -32,8 +36,9 @@ export const fetchSettings = createAsyncThunk<
     if (!tenantId) return null
 
     const cachedUsage = getState().usage.usage
-    const [settings, usage] = await Promise.all([
+    const [settings, senderEmail, usage] = await Promise.all([
       getSettings(),
+      getSenderEmail(),
       cachedUsage?.tenantId === tenantId
         ? Promise.resolve(cachedUsage)
         : dispatch(fetchTenantUsage()).unwrap(),
@@ -45,7 +50,7 @@ export const fetchSettings = createAsyncThunk<
         usage.channels.find((channel) => channel.channel === 'EMAIL')?.rateLimitPerMinute ?? null,
       SMS: usage.channels.find((channel) => channel.channel === 'SMS')?.rateLimitPerMinute ?? null,
     }
-    return { ...settings, rateLimitPerMinute }
+    return { ...settings, rateLimitPerMinute, senderEmail }
   } catch (error) {
     return rejectWithValue(error instanceof Error ? error.message : 'Failed to load settings')
   }

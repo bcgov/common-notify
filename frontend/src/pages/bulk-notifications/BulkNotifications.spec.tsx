@@ -327,7 +327,7 @@ describe('BulkNotifications', () => {
     previewTemplateMock.mockResolvedValue({
       templateId: 'template-1',
       channelCode: NotificationChannel.EMAIL,
-      from: 'notify_noreply@gov.bc.ca',
+      from: 'notify_noreply@notify.gov.bc.ca',
       subject: 'Your parking permit',
       body: 'Hello Alice, your permit expires soon.',
       bodyType: 'markdown',
@@ -701,7 +701,7 @@ describe('BulkNotifications', () => {
     )
     expect(await screen.findByText('Your parking permit')).toBeInTheDocument()
     // The sender comes from the preview response, so it is the address the send will really use.
-    expect(screen.getByText('notify_noreply@gov.bc.ca')).toBeInTheDocument()
+    expect(screen.getByText('notify_noreply@notify.gov.bc.ca')).toBeInTheDocument()
   })
 
   it('previews the email under its header, in the same frame as the event previews', async () => {

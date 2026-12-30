@@ -20,13 +20,6 @@ import { isValidEmail } from '@/utils/email'
 
 const normalizeEmail = (value: string): string | null => value.trim() || null
 
-// Local part (before @gov.bc.ca) of the default sending email address.
-const SENDER_EMAIL_PATTERN = /^[A-Za-z0-9._-]{1,64}$/
-
-const normalizeSenderEmail = (value: string): string | null => value.trim() || null
-
-const isValidSenderEmail = (value: string): boolean => SENDER_EMAIL_PATTERN.test(value)
-
 function formatRateLimit(limit: number | null | undefined): string {
   if (limit === undefined) return 'Loading…'
   if (limit === null) return 'No limit configured'
@@ -35,7 +28,7 @@ function formatRateLimit(limit: number | null | undefined): string {
 
 const TenantSettings: FC = () => {
   const dispatch = useAppDispatch()
-  const { alertEmail, defaultSenderEmail, rateLimitPerMinute, saving, error } = useAppSelector(
+  const { alertEmail, senderEmail, rateLimitPerMinute, saving, error } = useAppSelector(
     (state) => state.tenantSettings,
   )
   const { hasRole } = useCstarRoles()
@@ -43,39 +36,19 @@ const TenantSettings: FC = () => {
   // Seeded once at mount. Settings.tsx remounts this section whenever new data lands,
   // so there is no effect keeping these in sync.
   const [emailInput, setEmailInput] = useState(alertEmail ?? '')
-  const [senderInput, setSenderInput] = useState(defaultSenderEmail ?? '')
   const [shouldShowValidation, setShouldShowValidation] = useState(false)
-  // Sending-email validation is captured on Save only, not while typing.
-  const [senderError, setSenderError] = useState('')
 
   const normalizedEmail = normalizeEmail(emailInput)
   const validationError =
     normalizedEmail && !isValidEmail(normalizedEmail) ? 'Enter a valid alert email address' : ''
   const emailError = shouldShowValidation ? validationError : ''
-  const normalizedSender = normalizeSenderEmail(senderInput)
-  // Simple check for whether not a value has changed from the existing value
-  const settingsChanged = normalizedEmail !== alertEmail || normalizedSender !== defaultSenderEmail
+  const settingsChanged = normalizedEmail !== alertEmail
   const isSaveDisabled = !canEdit || !settingsChanged || saving || Boolean(emailError)
-
-  function handleSenderChange(value: string) {
-    setSenderInput(value)
-    if (senderError) {
-      setSenderError('')
-    }
-  }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    let senderValidationError = ''
-    if (!normalizedSender) {
-      senderValidationError = 'Enter a default sending email address'
-    } else if (!isValidSenderEmail(normalizedSender)) {
-      senderValidationError = 'Enter a valid sending email address'
-    }
-    setSenderError(senderValidationError)
-
-    if (validationError || senderValidationError) {
+    if (validationError) {
       setShouldShowValidation(true)
       return
     }
@@ -86,13 +59,11 @@ const TenantSettings: FC = () => {
 
     try {
       const updatedSettings = await dispatch(
-        updateTenantSettings({ alertEmail: normalizedEmail, defaultSenderEmail: normalizedSender }),
+        updateTenantSettings({ alertEmail: normalizedEmail }),
       ).unwrap()
       // Re-sync the inputs to exactly what was persisted; the slice moves the baseline.
       setEmailInput(updatedSettings.alertEmail ?? '')
-      setSenderInput(updatedSettings.defaultSenderEmail ?? '')
       setShouldShowValidation(false)
-      setSenderError('')
       showSuccessToast('Tenant settings updated successfully')
     } catch (updateError) {
       showErrorToast(
@@ -109,10 +80,10 @@ const TenantSettings: FC = () => {
 
       <div className="settings__field settings__field--email">
         <span className="settings__label">
-          <span id="default-sending-email-label">Default sending email address</span>
+          <span id="sending-email-label">Sending email address</span>
           <TooltipTrigger>
             <Button
-              aria-label="About the default sending email address"
+              aria-label="About the sending email address"
               isIconButton
               size="xsmall"
               type="button"
@@ -121,29 +92,19 @@ const TenantSettings: FC = () => {
               <SvgInfoIcon />
             </Button>
             <Tooltip className="bcds-react-aria-Tooltip settings__tooltip" placement="right">
-              This is the tenant-wide default sending email address for all your notifications
-              within this tenant. You can choose to set a different one for a specific Notification
-              Event in the event settings page. Choose an address that your recipients will easily
-              recognize.
+              Every notification is sent from this address. To have replies go to your own inbox,
+              set a reply-to address on the Email tab.
             </Tooltip>
           </TooltipTrigger>
-          <span className="settings__label-optional">(required)</span>
         </span>
         <TextField
-          aria-labelledby="default-sending-email-label"
-          aria-describedby="default-sending-email-help"
-          iconRight={<span className="settings__field-suffix">@gov.bc.ca</span>}
-          isDisabled={saving || !canEdit}
-          value={senderInput}
-          onChange={handleSenderChange}
-          isInvalid={Boolean(senderError)}
-          errorMessage={senderError || undefined}
-          isRequired
-          maxLength={64}
+          aria-labelledby="sending-email-label"
+          aria-describedby="sending-email-help"
+          value={senderEmail ?? ''}
+          isReadOnly
         />
-        <p id="default-sending-email-help" className="settings__help">
-          Enter the part before &apos;@gov.bc.ca&apos;. Maximum 64 characters. Use letters, numbers,
-          periods (.), hypens (-), and underscores (_). No spaces.
+        <p id="sending-email-help" className="settings__help">
+          Set by BC Notify for all tenants. It cannot be changed.
         </p>
       </div>
 

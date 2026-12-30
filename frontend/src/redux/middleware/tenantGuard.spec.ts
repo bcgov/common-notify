@@ -111,9 +111,7 @@ describe('tenantGuardMiddleware', () => {
     const response = deferred<Awaited<ReturnType<typeof updateTenantSettingsApi>>>()
     vi.mocked(updateTenantSettingsApi).mockReturnValue(response.promise)
 
-    const request = store.dispatch(
-      updateTenantSettings({ alertEmail: null, defaultSenderEmail: null }),
-    )
+    const request = store.dispatch(updateTenantSettings({ alertEmail: null }))
     store.dispatch(selectTenant(tenantB))
     response.reject(new Error('Tenant A failed'))
     await request
@@ -172,9 +170,7 @@ describe('tenantGuardMiddleware', () => {
     vi.mocked(updateTenantSettingsApi).mockReturnValue(settingsSave.promise)
     vi.mocked(issueApiKeyApi).mockReturnValue(keyIssue.promise)
 
-    const settingsRequest = store.dispatch(
-      updateTenantSettings({ alertEmail: null, defaultSenderEmail: null }),
-    )
+    const settingsRequest = store.dispatch(updateTenantSettings({ alertEmail: null }))
     const keyRequest = store.dispatch(issueApiKey(undefined))
     expect(store.getState().tenantSettings.saving).toBe(true)
     expect(store.getState().apiKeys.saving).toBe(true)
