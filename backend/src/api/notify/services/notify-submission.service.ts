@@ -19,8 +19,14 @@ import type { SafelistCandidate } from '../../safelist/safelist.service'
 import { EventNotificationResolver } from '../../events/event-notification.resolver'
 import { NotifySimpleRequest } from '../schemas/notify-simple-request'
 import type { ProcessedNotifySimpleRequest } from '../schemas/stored-notify-attachment'
-import type { NotifyEventTestSendRequest } from '../schemas/notify-event-send-request'
-import type { NotificationAcceptanceResponse } from '../schemas/notification-acceptance-response.dto'
+import type {
+  NotifyEventApiSendRequest,
+  NotifyEventTestSendRequest,
+} from '../schemas/notify-event-send-request'
+import {
+  statusUrlFor,
+  type NotificationAcceptanceResponse,
+} from '../schemas/notification-acceptance-response.dto'
 import { AttachmentProcessingService } from './attachment-processing.service'
 import { AttachmentValidationService } from './attachment-validation.service'
 import { LimitAlertNotificationService } from './limit-alert-notification.service'
@@ -43,7 +49,8 @@ type UsageEntry = { channel: string; count: number; countExplanation?: string }
 
 type MergeRecipient = { address: string; params: Record<string, unknown> }
 
-export type EventSendMode = 'full' | 'test'
+/** A full send, or a test of one channel: each test route sends on its own channel only. */
+export type EventSendMode = 'full' | 'emailTest' | 'smsTest'
 
 export interface SubmitOptions {
   /**
@@ -120,16 +127,16 @@ export class NotifySubmissionService {
 
       // A test send is repeated on purpose while the sender and header are adjusted, and those
       // are applied by the delivery worker, so they are not in the fingerprint.
-      const skipDedup = options.eventSend === 'test'
+      const skipDedup = options.eventSend !== undefined && options.eventSend !== 'full'
 
       let eventId: string | undefined
       if (options.eventSend) {
         const request = payload as NotifyEventTestSendRequest
         eventId =
-          request.eventShortName !== undefined
+          request.notificationEventType !== undefined
             ? await this.eventNotificationResolver.resolveEventId(
                 caller.tenantId,
-                request.eventShortName,
+                request.notificationEventType,
               )
             : request.eventId
         payload = { ...request, eventId }
@@ -244,6 +251,7 @@ export class NotifySubmissionService {
     const label = isSms ? 'SMS merge' : 'Email merge'
     const response = {
       notifyId: notificationRecord.id,
+      statusUrl: statusUrlFor(notificationRecord.id),
       templateId: channelPayload.content?.templateId,
       status: delayedSend ? NotificationStatus.SCHEDULED : NotificationStatus.ACCEPTED,
       channels: [channelName],
@@ -421,36 +429,43 @@ export class NotifySubmissionService {
     const { tenantId } = caller
 
     if (mode === 'full') {
+      // Only the API route's request carries these; the UI's full send leaves them undefined.
+      const { overrides, augments, email, sms } = payload as NotifyEventApiSendRequest
       return resolver.resolveSend(
         tenantId,
         request.eventId,
         request.params,
         caller.tenantExternalId,
+        { overrides, augments, email, sms },
       )
     }
+
+    const resolveTest =
+      mode === 'smsTest'
+        ? resolver.resolveSmsTestSend.bind(resolver)
+        : resolver.resolveEmailTestSend.bind(resolver)
 
     // Recipients chosen on the test send screen. The resolver decides which of them are allowed.
     // Merge rows carry a value set per recipient, so each one receives a different message.
     if (request.mergeArray?.length) {
-      return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
+      return resolveTest(tenantId, request.eventId, request.params, {
         mergeArray: request.mergeArray,
       })
     }
 
-    if (request.to?.length) {
-      return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
-        to: request.to,
-      })
+    // An SMS test always has one or the other: its request requires `to` without `mergeArray`.
+    if (request.to?.length || mode === 'smsTest') {
+      return resolveTest(tenantId, request.eventId, request.params, { to: request.to ?? [] })
     }
 
-    // None given, so the test goes back to whoever asked for it.
+    // None given, so the email test goes back to whoever asked for it.
     if (typeof caller.email !== 'string' || !caller.email.trim()) {
       throw new BadRequestException(
         'Your account has no email address, so there is nowhere to send a test notification',
       )
     }
 
-    return resolver.resolveTestSend(tenantId, request.eventId, request.params, {
+    return resolveTest(tenantId, request.eventId, request.params, {
       to: [caller.email],
     })
   }
@@ -521,6 +536,7 @@ export class NotifySubmissionService {
 
     const response = {
       notifyId: notificationRecord.id,
+      statusUrl: statusUrlFor(notificationRecord.id),
       status: delayedSend ? NotificationStatus.SCHEDULED : NotificationStatus.ACCEPTED,
       channels: channels.length > 0 ? channels : ['email', 'sms', 'msgApp'],
       createdAt: notificationRecord.createdAt || new Date(),
@@ -799,6 +815,7 @@ function duplicateResponse(
 ): NotificationAcceptanceResponse {
   return {
     notifyId: original.notifyId,
+    statusUrl: statusUrlFor(original.notifyId),
     // A status code read back from the original's row.
     status: original.status as NotificationStatus,
     channels: original.channels?.length ? original.channels : requestedChannels,

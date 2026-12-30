@@ -1,9 +1,16 @@
 import { Test } from '@nestjs/testing'
-import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common'
+import {
+  INestApplication,
+  NotFoundException,
+  UnprocessableEntityException,
+  ValidationPipe,
+  VersioningType,
+} from '@nestjs/common'
 import { getRepositoryToken } from '@nestjs/typeorm'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import request from 'supertest'
-import { NotifySimpleController } from './notify.controller'
+import { NotifyEventController, NotifySimpleController } from './notify.controller'
+import { EventNotificationResolver } from '../events/event-notification.resolver'
 import { NotifyPreviewService } from './services/notify-preview.service'
 import { PhoneNumberService } from './services/phone-number.service'
 import { TemplatesService } from '../templates/templates.service'
@@ -49,6 +56,7 @@ describe('Notify preview HTTP pipeline', () => {
   const queue = { add: vi.fn() }
   const usage = { recordUsage: vi.fn(), assertWithinLimits: vi.fn() }
   const safelist = { isEnforced: vi.fn(), findBlocked: vi.fn() }
+  const resolver = { resolveSend: vi.fn(), resolveEventId: vi.fn() }
   const sideEffects = [notification, details, queue, usage, safelist]
   const email = () => ({
     recipients: { to: ['Alice@example.com'], cc: ['copy@example.com'] },
@@ -74,7 +82,7 @@ describe('Notify preview HTTP pipeline', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [RenderingModule],
-      controllers: [NotifySimpleController],
+      controllers: [NotifySimpleController, NotifyEventController],
       providers: [
         NotifyPreviewService,
         PhoneNumberService,
@@ -90,6 +98,7 @@ describe('Notify preview HTTP pipeline', () => {
         { provide: TenantUsageService, useValue: usage },
         { provide: SafelistService, useValue: safelist },
         { provide: TenantSettingsService, useValue: tenantSettings },
+        { provide: EventNotificationResolver, useValue: resolver },
       ],
     })
       .useMocker(() => ({}))
@@ -111,7 +120,7 @@ describe('Notify preview HTTP pipeline', () => {
     binding.findOne.mockResolvedValue({
       id: 'key-1',
       tenantId: 'tenant-1',
-      tenant: { id: 'tenant-1', name: 'Test', isDeleted: false },
+      tenant: { id: 'tenant-1', externalId: 'cstar-tenant-1', name: 'Test', isDeleted: false },
     })
     flags.getFlagsForTenant.mockResolvedValue({ sms_notifications: true })
     flags.isEnabled.mockResolvedValue(true)
@@ -437,6 +446,180 @@ describe('Notify preview HTTP pipeline', () => {
     const normal = await post(path, body).expect(403)
     const preview = await post(`${path}?preview=true`, body).expect(403)
     expect(preview.body).toEqual(normal.body)
+  })
+
+  describe('POST /api/v1/notifyevent?preview=true', () => {
+    const eventId = '9b2d4e61-7c3a-4f8e-a1d5-2e6f0b8c4a17'
+    const postEvent = (body: object) =>
+      request(app.getHttpServer())
+        .post('/api/v1/notifyevent?preview=true')
+        .set('x-credential-identifier', 'test-credential')
+        .send(body)
+
+    beforeEach(() => {
+      resolver.resolveEventId.mockResolvedValue(eventId)
+    })
+
+    it("renders the event's template for its resolved recipients", async () => {
+      const recipients = { to: ['alice@example.com'], bcc: ['records@example.com'] }
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients, content: { templateId } },
+      })
+
+      const response = await postEvent({
+        notificationEventType: 'Permit-Approved',
+        params: { name: 'Alice' },
+      }).expect(200)
+
+      expect(response.body).toEqual({
+        email: [
+          {
+            recipients,
+            content: { subject: 'Hello Alice', body: 'Welcome Alice', bodyType: 'markdown' },
+          },
+        ],
+      })
+      expect(resolver.resolveEventId).toHaveBeenCalledWith('tenant-1', 'permit-approved')
+      expect(resolver.resolveSend).toHaveBeenCalledWith(
+        'tenant-1',
+        eventId,
+        { name: 'Alice' },
+        'cstar-tenant-1',
+        { overrides: undefined, augments: undefined },
+      )
+      expect(repository.findById).toHaveBeenCalledWith('tenant-1', templateId)
+    })
+
+    it('previews email and SMS together when the event sends on both', async () => {
+      const smsTemplateId = '3c1e7a92-5b4d-4e8f-9a26-7d0b1f3e5c84'
+      repository.findById.mockImplementation(async (_tenantId, id) =>
+        id === smsTemplateId
+          ? { ...template, id, channelCode: NotificationChannel.SMS, body: 'Hi {{name}}' }
+          : template,
+      )
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
+        sms: { recipients: { to: ['+12505550123'] }, content: { templateId: smsTemplateId } },
+      })
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+      }).expect(200)
+
+      expect(response.body.email).toHaveLength(1)
+      expect(response.body.email[0].content.body).toBe('Welcome Alice')
+      expect(response.body.sms).toHaveLength(1)
+      expect(response.body.sms[0]).toMatchObject({
+        recipients: { to: ['+12505550123'] },
+        content: { body: 'Hi Alice' },
+      })
+    })
+
+    it('renders each channel with its own params over the shared ones', async () => {
+      const smsTemplateId = '3c1e7a92-5b4d-4e8f-9a26-7d0b1f3e5c84'
+      repository.findById.mockImplementation(async (_tenantId, id) =>
+        id === smsTemplateId
+          ? { ...template, id, channelCode: NotificationChannel.SMS, body: 'SMS {{name}}' }
+          : template,
+      )
+      const email = { params: { name: 'Dr Alice' } }
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId }, ...email },
+        sms: { recipients: { to: ['+12505550123'] }, content: { templateId: smsTemplateId } },
+      })
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+        email,
+      }).expect(200)
+
+      expect(response.body.email[0].content.body).toBe('Welcome Dr Alice')
+      expect(response.body.sms[0].content.body).toBe('SMS Alice')
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ email })
+    })
+
+    it('resolves the event with the overrides and augments the send would use', async () => {
+      const recipients = { to: ['alice@example.com'], cc: ['extra@example.com'] }
+      const content = { subject: 'Override', body: 'Inline body' }
+      resolver.resolveSend.mockResolvedValue({ email: { recipients, content } })
+      const overrides = { email: { content } }
+      const augments = { email: { recipients: { cc: ['extra@example.com'] } } }
+
+      const response = await postEvent({
+        notificationEventType: 'permit-approved',
+        overrides,
+        augments,
+      }).expect(200)
+
+      expect(response.body.email).toEqual([
+        {
+          recipients,
+          content: expect.objectContaining({ subject: 'Override', body: 'Inline body' }),
+        },
+      ])
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ overrides, augments })
+    })
+
+    it('passes SMS overrides and augments to the resolver as the send would', async () => {
+      resolver.resolveSend.mockResolvedValue({
+        params: { name: 'Alice' },
+        email: { recipients: { to: ['alice@example.com'] }, content: { templateId } },
+      })
+      const overrides = { sms: {} }
+
+      await postEvent({
+        notificationEventType: 'permit-approved',
+        params: { name: 'Alice' },
+        overrides,
+      }).expect(200)
+
+      expect(resolver.resolveSend.mock.calls[0][4]).toEqual({ overrides })
+    })
+
+    it('rejects an invalid SMS override before resolving the event', async () => {
+      await postEvent({
+        notificationEventType: 'permit-approved',
+        overrides: { sms: { recipients: { to: ['not-a-number'] } } },
+      }).expect(400)
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
+
+    it('passes an unknown short name through as 404', async () => {
+      resolver.resolveEventId.mockRejectedValue(new NotFoundException('Event not found'))
+      await postEvent({ notificationEventType: 'missing-event' }).expect(404)
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { params: { name: 'Alice' } },
+      { eventId },
+      { eventId, notificationEventType: 'permit-approved' },
+      { notificationEventType: 'invalid name' },
+    ])('rejects an invalid body before resolving the event (case %#)', async (body) => {
+      await postEvent(body).expect(400)
+      expect(resolver.resolveEventId).not.toHaveBeenCalled()
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
+
+    it('passes a resolver error through unchanged', async () => {
+      resolver.resolveSend.mockRejectedValue(
+        new UnprocessableEntityException('This event has no template to send.'),
+      )
+      const response = await postEvent({ notificationEventType: 'permit-approved' }).expect(422)
+      expect(response.body.message).toBe('This event has no template to send.')
+      expect(repository.findById).not.toHaveBeenCalled()
+    })
+
+    it('keeps the EVENTS feature guard active', async () => {
+      flags.isEnabled.mockResolvedValue(false)
+      await postEvent({ notificationEventType: 'permit-approved' }).expect(403)
+      expect(resolver.resolveSend).not.toHaveBeenCalled()
+    })
   })
 
   it('documents preview on all three routes', () => {

@@ -14,7 +14,7 @@ import { IsValidMergeArray } from './validators/merge-array.validator'
 
 const phoneNumberService = new PhoneNumberService()
 
-function e164RecipientMessage(args: ValidationArguments): string {
+export function e164RecipientMessage(args: ValidationArguments): string {
   const recipients = Array.isArray(args.value) ? args.value : [args.value]
   const invalidRecipients = recipients
     .map((value, index) => ({ value, index }))

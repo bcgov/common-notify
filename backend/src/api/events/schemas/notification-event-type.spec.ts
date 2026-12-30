@@ -8,8 +8,11 @@ describe('Event short name validation', () => {
   for (const Dto of [CreateEventDto, UpdateEventDto]) {
     describe(Dto.name, () => {
       it('normalizes mixed case and surrounding whitespace', async () => {
-        const dto = plainToInstance(Dto, { name: 'Event', eventShortName: '  Event-Name1  ' })
-        expect(dto.eventShortName).toBe('event-name1')
+        const dto = plainToInstance(Dto, {
+          name: 'Event',
+          notificationEventType: '  Event-Name1  ',
+        })
+        expect(dto.notificationEventType).toBe('event-name1')
         expect(await validate(dto)).toHaveLength(0)
       })
 
@@ -24,14 +27,18 @@ describe('Event short name validation', () => {
         'évent',
         'a'.repeat(65),
         null,
-      ])('rejects invalid short name %j', async (eventShortName) => {
-        const errors = await validate(plainToInstance(Dto, { name: 'Event', eventShortName }))
-        expect(errors.some((error) => error.property === 'eventShortName')).toBe(true)
+      ])('rejects invalid short name %j', async (notificationEventType) => {
+        const errors = await validate(
+          plainToInstance(Dto, { name: 'Event', notificationEventType }),
+        )
+        expect(errors.some((error) => error.property === 'notificationEventType')).toBe(true)
       })
 
       it('accepts the maximum length', async () => {
         expect(
-          await validate(plainToInstance(Dto, { name: 'Event', eventShortName: 'a'.repeat(64) })),
+          await validate(
+            plainToInstance(Dto, { name: 'Event', notificationEventType: 'a'.repeat(64) }),
+          ),
         ).toHaveLength(0)
       })
     })
@@ -39,7 +46,7 @@ describe('Event short name validation', () => {
 
   it('requires a short name on create', async () => {
     const errors = await validate(plainToInstance(CreateEventDto, { name: 'Event' }))
-    expect(errors.some((error) => error.property === 'eventShortName')).toBe(true)
+    expect(errors.some((error) => error.property === 'notificationEventType')).toBe(true)
   })
 
   it('allows the short name to be omitted on update', async () => {

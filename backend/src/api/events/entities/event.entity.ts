@@ -39,8 +39,8 @@ export class NotifyEvent {
   @Column({ length: 200 })
   name: string
 
-  @Column({ name: 'event_short_name', type: 'varchar', length: 64 })
-  eventShortName: string
+  @Column({ name: 'notification_event_type', type: 'varchar', length: 64 })
+  notificationEventType: string
 
   @Column({ type: 'text', nullable: true })
   description: string | null
