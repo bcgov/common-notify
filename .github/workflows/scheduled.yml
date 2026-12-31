@@ -24,7 +24,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Clean up Helm Releases
-        uses: bcgov/action-oc-runner@111868d1fc50db0a40417ba321d865ef5c931bbd # v1.7.0
+        uses: bcgov/action-oc-runner@09ecfc6141203585ee5fe055a2c6e02b33831971 # v1.7.1
         with:
           # OC_NAMESPACE/OC_TOKEN exist only as DEV environment secrets, and this job
           # declares no environment, so they resolve empty here. Use the repo-level pair
