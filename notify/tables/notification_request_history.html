@@ -84,7 +84,7 @@
                             </div>
                         </div><!-- /.box-header -->
                         <div class="box-body clearfix">
-                            <p>Immutable audit log of all changes to notification_request. Each row captures a complete snapshot after INSERT/UPDATE/DELETE. Populated automatically by audit_history() trigger.</p>
+                            <p>Immutable audit log of changes to notification_request. INSERT rows hold the full row; UPDATE rows hold the row without payload and recipients, which never change after insert. Populated by the notify.notification_request_audit_history() trigger.</p>
                         </div><!-- /.box-body -->
                     </div>
                 </section>
@@ -221,7 +221,7 @@
                                         <table border='0' cellspacing='0' cellpadding='0'>
                                         </table>
                                     </td>
-                                    <td><p>Complete JSON snapshot of the row after the operation. For UPDATE/INSERT: NEW row. For DELETE: OLD row.</p></td>
+                                    <td><p>JSON snapshot of the row after the operation. INSERT: the full NEW row. UPDATE: the NEW row without payload and recipients.</p></td>
                                 </tr>
                                 </tbody>
                             </table>

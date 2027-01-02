@@ -848,13 +848,13 @@
          </index>
          <checkConstraint constraint="((email_address_type)::text = ANY ((ARRAY['primary'::character varying, 'cc'::character varying, 'bcc'::character varying])::text[]))" name="notification_request_detail_email_address_type_check"/>
       </table>
-      <table name="notification_request_history" remarks="Immutable audit log of all changes to notification_request. Each row captures a complete snapshot after INSERT/UPDATE/DELETE. Populated automatically by audit_history() trigger." schema="notify" type="TABLE">
+      <table name="notification_request_history" remarks="Immutable audit log of changes to notification_request. INSERT rows hold the full row; UPDATE rows hold the row without payload and recipients, which never change after insert. Populated by the notify.notification_request_audit_history() trigger." schema="notify" type="TABLE">
          <column autoUpdated="false" defaultValue="gen_random_uuid()" digits="0" id="0" name="h_id" nullable="false" remarks="Unique identifier for this history record" size="2147483647" type="uuid" typeCode="1111"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="1" name="target_row_id" nullable="false" remarks="Foreign key to notification_request.id that was changed" size="2147483647" type="uuid" typeCode="1111"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="2" name="operation_type" nullable="false" remarks="Type of operation: I=INSERT, U=UPDATE, D=DELETE" size="1" type="bpchar" typeCode="1"/>
          <column autoUpdated="false" defaultValue="CURRENT_USER" digits="0" id="3" name="operation_user" nullable="false" remarks="User who performed the operation (from app.current_user or database user)" size="200" type="varchar" typeCode="12"/>
          <column autoUpdated="false" defaultValue="now()" digits="6" id="4" name="operation_executed_at" nullable="false" remarks="Server timestamp when operation occurred (always NOW() at trigger time)" size="35" type="timestamptz" typeCode="93"/>
-         <column autoUpdated="false" defaultValue="null" digits="0" id="5" name="data_after_operation" nullable="false" remarks="Complete JSON snapshot of the row after the operation. For UPDATE/INSERT: NEW row. For DELETE: OLD row." size="2147483647" type="jsonb" typeCode="1111"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="5" name="data_after_operation" nullable="false" remarks="JSON snapshot of the row after the operation. INSERT: the full NEW row. UPDATE: the NEW row without payload and recipients." size="2147483647" type="jsonb" typeCode="1111"/>
          <primaryKey column="h_id" sequenceNumberInPK="1"/>
          <index name="notification_request_history_pkey" unique="true">
             <column ascending="true" name="h_id"/>
@@ -1860,6 +1860,34 @@ END;]]></definition>
         LIMIT 1
       );
   END IF;
+
+  RETURN NEW;
+END;]]></definition>
+         <parameters>
+            <parameter mode="IN"/>
+         </parameters>
+      </routine>
+      <routine dataAccess="MODIFIES" deterministic="false" name="notification_request_audit_history()" returnType="trigger" securityType="INVOKER" type="FUNCTION">
+         <comment><![CDATA[History trigger for notification_request. Maintains created_*/updated_* like notify.audit_history(), records the full row on INSERT, and on UPDATE records the row without payload and recipients, which never change after insert.]]></comment>
+         <definition language="plpgsql"><![CDATA[DECLARE
+  v_actor TEXT := COALESCE(current_setting('app.current_user', true), current_user);
+  v_snapshot JSONB;
+BEGIN
+  NEW.updated_at := now();
+  NEW.updated_by := v_actor;
+  IF TG_OP = 'INSERT' THEN
+    NEW.created_at := now();
+    NEW.created_by := v_actor;
+    v_snapshot := to_jsonb(NEW);
+  ELSE
+    NEW.created_at := OLD.created_at;
+    NEW.created_by := OLD.created_by;
+    v_snapshot := to_jsonb(NEW) - '{payload,recipients}'::text[];
+  END IF;
+
+  INSERT INTO notify.notification_request_history
+    (target_row_id, operation_type, operation_user, operation_executed_at, data_after_operation)
+  VALUES (NEW.id, SUBSTRING(TG_OP, 1, 1), v_actor, now(), v_snapshot);
 
   RETURN NEW;
 END;]]></definition>

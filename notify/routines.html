@@ -130,6 +130,15 @@
                                         <td><p>Reusable trigger function that automatically sets updated_at to the current timestamp on every row update. Add this trigger to any table that has an updated_at column.</p></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/notification_request_audit_hist_b7c35c2d.html">notification_request_audit_history()</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>trigger</td>
+                                        <td>INVOKER</td>
+                                        <td><p>History trigger for notification_request. Maintains created_<em>/updated_</em> like notify.audit_history(), records the full row on INSERT, and on UPDATE records the row without payload and recipients, which never change after insert.</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/uuid_generate_v5_namespace_uuid_94f8629e.html">uuid_generate_v5(namespace uuid, name text)</a></td>
                                         <td>FUNCTION</td>
                                         <td>c</td>

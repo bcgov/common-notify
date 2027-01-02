@@ -78,7 +78,7 @@
                         <div class="col-md-12">
                             <div class="callout callout-info">
                                 <h4>SchemaSpy Analysis of default.notify</h4>
-                                <p>Generated on Sat Dec 26 11:07 GMT 2026</p>
+                                <p>Generated on Sat Jan 02 11:07 GMT 2027</p>
                             </div>
                         </div>
                     </div>
@@ -154,7 +154,7 @@
                                 <span class="info-box-icon bg-navy"><i class="fa fa-file-code-o" aria-hidden="true"></i></span>
                                 <div class="info-box-content">
                                     <span class="info-box-text">Routines</span>
-                                    <span class="info-box-number">15</span>
+                                    <span class="info-box-number">16</span>
                                 </div>
                                 <!-- /.info-box-content -->
                             </div>
@@ -338,7 +338,7 @@
                                         <td class="detail" align="right">6</td>
                                         <td class="detail" align="right">-1</td>
                                         <td class="detail" align="right">Table</td>
-                                        <td class="comment detail" style="display: table-cell;"><p>Immutable audit log of all changes to notification_request. Each row captures a complete snapshot after INSERT/UPDATE/DELETE. Populated automatically by audit_history() trigger.</p></td>
+                                        <td class="comment detail" style="display: table-cell;"><p>Immutable audit log of changes to notification_request. INSERT rows hold the full row; UPDATE rows hold the row without payload and recipients, which never change after insert. Populated by the notify.notification_request_audit_history() trigger.</p></td>
                                     </tr>
                                     <tr class="tbl even" valign="top">
                                         <td class="detail"><a href="tables/tenant_request.html">tenant_request</a></td>
